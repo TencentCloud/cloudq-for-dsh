@@ -1,56 +1,83 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { apply, inject } from '../../src/index.js'
 
+const directories = []
+afterEach(() => {
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
+  vi.restoreAllMocks()
+})
+
+function context(version = '0.2.2-rc.5') {
+  const directory = mkdtempSync(join(tmpdir(), 'cloudq-runtime-'))
+  directories.push(directory)
+  const runtimePackage = join(directory, 'node_modules/@deepseek-ai/dsh-app-boot')
+  mkdirSync(runtimePackage, { recursive: true })
+  writeFileSync(join(runtimePackage, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-app-boot', version }))
+  const routes = []
+  const disposers = []
+  const ctx = {
+    baseUrl: new URL(`file://${directory}/`).href,
+    profileContext: { installAnchor: join(directory, 'package.json'), dir: directory },
+    get(name) { return this[name] },
+    inject(names, callback) {
+      if (names.every(name => this[name] !== undefined)) callback(this)
+    },
+    effect(factory, label) {
+      const dispose = factory()
+      if (typeof dispose !== 'function' && dispose !== undefined && dispose !== null) {
+        throw new TypeError(`Invalid effect: ${label}`)
+      }
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+    skills: { register: vi.fn() },
+    webServer: {
+      register: vi.fn((route) => {
+        routes.push(route)
+        return vi.fn()
+      }),
+    },
+  }
+  return { ctx, routes, disposers }
+}
+
 describe('CloudQ Host lifecycle', () => {
-  it('registers every contribution through effects and disposes it', () => {
-    const effectDisposers = []
-    const routeDisposers = []
-    const settingsDisposers = []
-    const skillDisposer = vi.fn()
-    const routes = []
-    const ctx = {
-      baseUrl: new URL('file:///tmp/dsh-profile/').href,
-      // Mirror Cordis fiber semantics: the effect callback's direct return
-      // value must be a disposer; registrations inside the callback are
-      // collected by Cordis itself. Returning a register() result from an
-      // arrow function causes Cordis to reject the effect as invalid.
-      effect(factory, label) {
-        const dispose = factory()
-        if (typeof dispose !== 'function' && dispose !== undefined && dispose !== null) {
-          throw new TypeError(`Invalid effect: ${label}`)
-        }
-        if (typeof dispose === 'function') effectDisposers.push(dispose)
-      },
-      settings: {
-        register: vi.fn(() => {
-          const dispose = vi.fn()
-          settingsDisposers.push(dispose)
-          return dispose
-        }),
-      },
-      skills: {
-        register: vi.fn(() => skillDisposer),
-      },
-      webServer: {
-        register: vi.fn((route) => {
-          routes.push(route)
-          const dispose = vi.fn()
-          routeDisposers.push(dispose)
-          return dispose
-        }),
-      },
-    }
-
+  it.each(['0.2.0-rc.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.3'])('registers without legacy settings on %s', (version) => {
+    const { ctx, routes, disposers } = context(version)
     expect(() => apply(ctx)).not.toThrow()
-
-    expect(inject).toEqual(['skills', 'webServer', 'settings', 'sessionQuery'])
-    expect(ctx.settings.register).toHaveBeenCalledTimes(2)
+    expect(inject).toEqual([])
     expect(ctx.skills.register).toHaveBeenCalledOnce()
-    expect(routes.map(route => route.path)).toContain('/api/dsh-cloudq/credential')
-    expect(routes.map(route => route.path)).toContain('/api/dsh-cloudq/plugins/toggle')
-    expect(routes.map(route => route.path)).toContain('/api/dsh-cloudq/architecture/list')
+    expect(routes.map(route => route.path)).toEqual(expect.arrayContaining([
+      '/api/dsh-cloudq/compatibility', '/api/dsh-cloudq/credential',
+      '/api/dsh-cloudq/plugins/toggle', '/api/dsh-cloudq/architecture/list',
+    ]))
+    for (const dispose of disposers.reverse()) dispose()
+    for (const result of ctx.webServer.register.mock.results) expect(result.value).toHaveBeenCalledOnce()
+  })
 
-    for (const dispose of effectDisposers.reverse()) dispose()
-    for (const dispose of routeDisposers) expect(dispose).toHaveBeenCalledOnce()
+  it('keeps HTTP features when skills and sessionQuery are unavailable', () => {
+    const { ctx, routes } = context()
+    delete ctx.skills
+    expect(() => apply(ctx)).not.toThrow()
+    expect(routes.map(route => route.path)).toContain('/api/dsh-cloudq/credential')
+  })
+
+  it.each(['0.1.1-rc.2', '0.3.0-alpha.1', 'not-a-version'])('only registers diagnostics for %s', (version) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { ctx, routes } = context(version)
+    apply(ctx)
+    expect(ctx.skills.register).not.toHaveBeenCalled()
+    expect(routes.map(route => route.path)).toEqual(['/api/dsh-cloudq/compatibility'])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DSH 0.2.x'))
+  })
+
+  it('reports an unsupported runtime even without the web service', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { ctx } = context('0.1.1-rc.2')
+    delete ctx.webServer
+    expect(() => apply(ctx)).not.toThrow()
+    expect(warn).toHaveBeenCalledOnce()
   })
 })

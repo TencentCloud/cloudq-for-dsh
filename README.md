@@ -5,7 +5,7 @@
 [![node](https://img.shields.io/node/v/dsh-cloudq)](https://www.npmjs.com/package/dsh-cloudq)
 [![license](https://img.shields.io/github/license/TencentCloud/cloudq-for-dsh)](LICENSE)
 
-English | [简体中文](README-zh.md)
+English | [简体中文](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/README-zh.md)
 
 CloudQ integration for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). It adds a CloudQ mode to the Web profile, bundles the `cloudq` skill, and provides CloudQ usage and architecture views, local credential setup, and plugin management.
 
@@ -18,22 +18,28 @@ CloudQ integration for [DeepSeek Harness](https://github.com/deepseek-ai/deepsee
 - **Read-only architecture viewer**: explore saved diagrams in-page with 2D/3D, zoom, fit and fullscreen controls, or open them in Cloud Advisor.
 - **Integrated workspace**: light/dark themes, a collapsible side panel, plugin management and update notifications.
 
-For version history, see the [changelog](CHANGELOG.md).
+For version history, see the [changelog](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/CHANGELOG.md).
 
 ## Demo
 
-![dsh-cloudq demo](assets/demo.gif)
+![dsh-cloudq demo](https://raw.githubusercontent.com/TencentCloud/cloudq-for-dsh/main/assets/demo.gif)
 
 Explore categorized suggestions, plans and usage, artifacts, and the read-only architecture viewer.
 
 ## Requirements
 
-- Node.js `>=22.19.0`
-- DeepSeek Harness `0.1.1-rc.2` or a compatible newer `0.1.x` release
+- Node.js `>=22.19.0` for the plugin, plus the runtime requirements of the selected DSH release. DSH `0.2.0` / `0.2.1` prereleases declare `^22.19.0 || >=24.0.0`; `0.2.2` prereleases and `0.2.3-alpha.1` require `>=24.9.0`; `0.2.3-alpha.2` / `0.2.3-alpha.3` require `^24.22.3 || >=26.13.1`.
+- **From plugin `0.5.0`, supported DSH versions are `0.2.x`, including RC and alpha releases.** Versions below `0.2` require an upgrade; `0.1.x` and `0.3.x` or later are not supported.
 - `pnpm` available to the `dsh plugin` command
 - macOS, Linux, or Windows
 - The conversation mode requires Python 3 available as `python3`. Credential setup, welcome suggestions, plans and usage, artifacts, and the architecture viewer do not require Python.
 - The architecture viewer requires WebGPU or WebGL2. The bundled Tessera runtime prefers WebGPU and falls back to WebGL2; if neither is available, use the Cloud Advisor link.
+
+**Verified versions (baseline recorded on 2026-11-29):** `0.2.0-rc.1`, `0.2.0-rc.2`, `0.2.1-alpha.1`, and `0.2.2-rc.5` were started under real DSH and received positive user acceptance feedback on the build tested. The other 18 releases in the recorded 22-release inventory still require runtime verification.
+
+For this compatibility update, the final regression run passed **151 JS tests and 5 Python tests**. The final candidate package passed real Web authentication, local API checks, Skill registration, and disable/restore lifecycle checks on DSH `0.2.2-rc.5`; users also confirmed the latest feature acceptance. These checks do not constitute automated acceptance of real paid Tencent Cloud APIs, nor runtime verification of all 22 DSH releases.
+
+The support scope is not a claim that every prerelease has passed end-to-end testing, and prior results do not validate subsequent changes. Alpha and RC APIs and runtime requirements can change; see the [development guide](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/DEVELOPMENT.md#dsh-版本兼容维护) for the dated release baseline and verification policy.
 
 ## Install
 
@@ -51,6 +57,8 @@ Open the URL printed by DSH. The conversation input area and sidebar will expose
 
 ## Upgrade and remove
 
+**Upgrading from plugin `0.4.0` to `0.5.0`:** if you use DSH `0.1.x`, first upgrade DSH to a supported `0.2.x` release and satisfy its Node.js requirements, then update the plugin. If you cannot upgrade DSH yet, stay on plugin `0.4.0` and do not update to `0.5.0`; that older combination is outside this maintenance scope.
+
 ```sh
 dsh plugin --profile web update dsh-cloudq
 dsh plugin --profile web remove dsh-cloudq
@@ -60,7 +68,7 @@ Restart the Web profile after changing the installed package set.
 
 ## Usage
 
-1. Open **Settings → Plugins** and expand the **CloudQ** card.
+1. Open **Settings → Built-in plugins**, select the **CloudQ** tab, and expand the credential card.
 2. Enter your Tencent Cloud `SecretId` and `SecretKey` (available from the [CAM console](https://console.cloud.tencent.com/cam/capi)).
 3. Click **测试连接** to validate the pair, then **保存配置**. The card shows **AKSK有效** once the credential is active.
 4. Open a CloudQ conversation from the sidebar, or explicitly invoke `/cloudq`. On the welcome page, unconfigured users can also click **配置 AK/SK** and complete setup in the quick dialog.
@@ -129,6 +137,8 @@ Check that the local DSH service is running and can reach Tencent Cloud, then ch
 
 ## Development
 
+Use Node.js `24.22.3` for the current source development/build environment, matching CI. The plugin's minimum runtime version is not the source dependency tree's requirement. See the [development guide](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/DEVELOPMENT.md) for the `checkJs: false` type-checking boundary and runtime verification steps.
+
 ```sh
 pnpm install
 pnpm run lint
@@ -158,8 +168,8 @@ Source is reviewed and versioned in [TencentCloud/cloudq-for-dsh](https://github
 
 ## More documentation
 
-- Changelog: [`CHANGELOG.md`](CHANGELOG.md)
-- Development & maintenance guide: [`DEVELOPMENT.md`](DEVELOPMENT.md)
+- Changelog: [`CHANGELOG.md`](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/CHANGELOG.md)
+- Development & maintenance guide: [`DEVELOPMENT.md`](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/DEVELOPMENT.md)
 
 ## License
 

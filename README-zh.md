@@ -5,7 +5,7 @@
 [![node](https://img.shields.io/node/v/dsh-cloudq)](https://www.npmjs.com/package/dsh-cloudq)
 [![license](https://img.shields.io/github/license/TencentCloud/cloudq-for-dsh)](LICENSE)
 
-[English](README.md) | 简体中文
+[English](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/README.md) | 简体中文
 
 面向 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 CloudQ 集成插件。插件为 Web Profile 提供 CloudQ 模式，内置 `cloudq` Skill，并提供 CloudQ 用量、架构视图、本地凭证配置和插件管理能力。
 
@@ -18,22 +18,28 @@
 - **只读架构画布**：在当前页面查看已保存的架构图，支持 2D/3D、缩放、适应及全屏，也可前往云顾问查看。
 - **工作台集成**：支持深浅色主题、可折叠侧面板、插件管理与版本更新提示。
 
-版本变更记录请参阅[更新日志](CHANGELOG.md)。
+版本变更记录请参阅[更新日志](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/CHANGELOG.md)。
 
 ## 演示
 
-![dsh-cloudq 演示](assets/demo.gif)
+![dsh-cloudq 演示](https://raw.githubusercontent.com/TencentCloud/cloudq-for-dsh/main/assets/demo.gif)
 
 演示内容：欢迎页分类推荐、套餐用量、会话制品及只读架构画布。
 
 ## 环境要求
 
-- Node.js `>=22.19.0`
-- DeepSeek Harness `0.1.1-rc.2` 或兼容的更高 `0.1.x` 版本
+- 插件要求 Node.js `>=22.19.0`，同时必须满足所选 DSH 版本自身的运行时要求。DSH `0.2.0` / `0.2.1` 预发布版声明 `^22.19.0 || >=24.0.0`；`0.2.2` 预发布版与 `0.2.3-alpha.1` 要求 `>=24.9.0`；`0.2.3-alpha.2` / `0.2.3-alpha.3` 要求 `^24.22.3 || >=26.13.1`。
+- **从插件 `0.5.0` 起，DSH 支持范围仅为 `0.2.x`，包括 RC 和 alpha 版本。** 低于 `0.2` 的版本需升级；不支持 `0.1.x`、`0.3.x` 及更高版本。
 - `dsh plugin` 命令可调用 `pnpm`
 - macOS、Linux 或 Windows
 - CloudQ 对话模式需要可通过 `python3` 命令运行的 Python 3；凭证配置、首页灵感、套餐用量、制品和架构画布不依赖 Python。
 - 架构画布需要浏览器支持 WebGPU 或 WebGL2。内置 Tessera 优先使用 WebGPU，不可用时回退 WebGL2；两者均不可用时，可通过外链前往云顾问查看。
+
+**已验证版本（2026-11-29 记录的基线）：** `0.2.0-rc.1`、`0.2.0-rc.2`、`0.2.1-alpha.1`、`0.2.2-rc.5` 已在真实 DSH 中启动，并在当时验收的构建产物上获得用户人工体验通过的反馈。记录的 22 个已发布版本中，其余 18 版仍待实机验证。
+
+本次兼容修正的最终回归通过 **151 个 JS 测试和 5 个 Python 测试**。最终候选安装包在 DSH `0.2.2-rc.5` 上通过真实 Web 认证、本机接口、Skill 注册及停用 / 恢复生命周期检查，用户也反馈最新版功能验收通过。这不代表真实收费腾讯云 API 已完成自动验收，也不代表全部 22 个 DSH 版本均已实机验证。
+
+支持范围不代表每个预发布版都已通过完整实机测试，既有结果也不能替代后续改动的重新验证。alpha 和 RC 的 API 与运行时要求仍可能变化；带日期的发布基线与验证要求见[开发维护指南](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/DEVELOPMENT.md#dsh-版本兼容维护)。
 
 ## 安装
 
@@ -51,6 +57,8 @@ dsh --profile web
 
 ## 升级与卸载
 
+**从插件 `0.4.0` 升级到 `0.5.0`：** DSH `0.1.x` 用户应先将 DSH 升级到支持的 `0.2.x` 版本并满足其 Node.js 要求，再更新插件。如暂时无法升级 DSH，可暂留插件 `0.4.0`，不要更新到 `0.5.0`；该旧组合不纳入本次维护。
+
 ```sh
 dsh plugin --profile web update dsh-cloudq
 dsh plugin --profile web remove dsh-cloudq
@@ -60,7 +68,7 @@ dsh plugin --profile web remove dsh-cloudq
 
 ## 使用步骤
 
-1. 打开 **设置 → 插件**，展开 **CloudQ** 卡片。
+1. 打开 **设置 → 内置插件**，选择 **CloudQ** 页签，再展开凭证卡片。
 2. 填入腾讯云 `SecretId` 和 `SecretKey`（可前往 [访问密钥控制台](https://console.cloud.tencent.com/cam/capi) 获取）。
 3. 点击 **测试连接** 验证密钥，再点击 **保存配置**；卡片显示 **AKSK有效** 即配置成功。
 4. 从侧栏进入 CloudQ 会话，或通过 `/cloudq` 显式调用技能。未配置凭证时，也可在欢迎页点击 **配置 AK/SK**，在快捷弹窗中完成配置。
@@ -129,6 +137,8 @@ flowchart LR
 
 ## 本地开发
 
+当前源码开发 / 构建使用 Node.js `24.22.3`，与 CI 保持一致；插件运行最低版本不等于源码开发依赖树的环境要求。`checkJs: false` 的类型检查边界及真实宿主验证步骤见[开发维护指南](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/DEVELOPMENT.md)。
+
 ```sh
 pnpm install
 pnpm run lint
@@ -158,8 +168,8 @@ cordis.patch.yml             DSH Bundle 配置层
 
 ## 更多文档
 
-- 更新日志：[`CHANGELOG.md`](CHANGELOG.md)
-- 开发与维护指南：[`DEVELOPMENT.md`](DEVELOPMENT.md)
+- 更新日志：[`CHANGELOG.md`](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/CHANGELOG.md)
+- 开发与维护指南：[`DEVELOPMENT.md`](https://github.com/TencentCloud/cloudq-for-dsh/blob/main/DEVELOPMENT.md)
 
 ## 许可证
 

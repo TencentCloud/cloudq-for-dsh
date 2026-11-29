@@ -1,16 +1,7 @@
 import { defineConfig } from 'tsdown'
 
 const packageId = 'dsh-cloudq'
-const clientExternals = [
-  'react',
-  'react/jsx-runtime',
-  '@deepseek-ai/cordis',
-  '@deepseek-ai/dsh-client-runtime/client',
-  '@deepseek-ai/dsh-client-ui-conversation/client',
-  '@deepseek-ai/dsh-client-ui-settings-plugins/client',
-  '@deepseek-ai/dsh-client-ui-slots/client',
-  '@deepseek-ai/dsh-client-ui-workspace/client',
-]
+const clientExternals = ['react', 'react/jsx-runtime']
 
 export default defineConfig([
   {
@@ -24,10 +15,6 @@ export default defineConfig([
     dts: false,
     clean: false,
     external: [
-      '@deepseek-ai/cordis',
-      '@deepseek-ai/dsh-credentials',
-      '@deepseek-ai/dsh-host-webserver',
-      '@deepseek-ai/dsh-settings',
       '@deepseek-ai/schemastery',
       'js-yaml',
     ],

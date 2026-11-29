@@ -632,9 +632,12 @@ function saveCloudqSessions(sessions) {
 }
 
 let cloudqSessions = loadCloudqSessions()
+let cloudqMutationRevision = 0
+const cloudqSessionMutations = new Map()
 
 function markCloudqSession(sessionId) {
-  if (!sessionId) return
+  if (!sessionId || cloudqSessions.has(sessionId)) return
+  cloudqSessionMutations.set(sessionId, ++cloudqMutationRevision)
   cloudqSessions.add(sessionId)
   saveCloudqSessions(cloudqSessions)
   // Keep every presentation of the registry in sync immediately: the
@@ -644,6 +647,7 @@ function markCloudqSession(sessionId) {
 
 function unmarkCloudqSession(sessionId) {
   if (!sessionId || !cloudqSessions.delete(sessionId)) return
+  cloudqSessionMutations.set(sessionId, ++cloudqMutationRevision)
   saveCloudqSessions(cloudqSessions)
   window.dispatchEvent(new CustomEvent('dsh-cloudq:sessions-changed'))
 }
@@ -653,44 +657,76 @@ function isCloudqSession(sessionId) {
 }
 
 let cloudqHistorySync = null
-let reconcileQueued = false
-function reconcileCloudqSessionsFromHost() {
-  // A scan started before new events landed returns stale evidence; queue one
-  // follow-up instead of dropping the trigger so fresh sessions are picked up
-  // as soon as the in-flight request settles.
-  if (cloudqHistorySync) {
-    reconcileQueued = true
-    return cloudqHistorySync
+let cloudqHistoryScope = null
+
+function beginCloudqHistorySync(ctx) {
+  cloudqHistoryScope?.controller.abort()
+  const scope = { ctx, controller: new AbortController() }
+  cloudqHistoryScope = scope
+  cloudqHistorySync = null
+  return () => {
+    scope.controller.abort()
+    if (cloudqHistoryScope === scope) cloudqHistoryScope = null
+    if (cloudqHistorySync?.scope === scope) cloudqHistorySync = null
   }
-  cloudqHistorySync = cloudqRequest(API_CLOUDQ_SESSIONS, undefined, 60000)
+}
+
+function syncCloudqStorage() {
+  const next = loadCloudqSessions()
+  for (const id of new Set([...cloudqSessions, ...next])) {
+    if (cloudqSessions.has(id) !== next.has(id)) {
+      cloudqSessionMutations.set(id, ++cloudqMutationRevision)
+    }
+  }
+  cloudqSessions = next
+  window.dispatchEvent(new CustomEvent('dsh-cloudq:sessions-changed'))
+}
+
+function reconcileCloudqSessionsFromHost() {
+  const scope = cloudqHistoryScope
+  if (!scope || scope.controller.signal.aborted) return Promise.resolve(new Set())
+  if (cloudqHistorySync?.scope === scope) {
+    cloudqHistorySync.queued = true
+    return cloudqHistorySync.promise
+  }
+  const revision = cloudqMutationRevision
+  const flight = { scope, queued: false, promise: null }
+  cloudqHistorySync = flight
+  flight.promise = cloudqRequest(API_CLOUDQ_SESSIONS, { signal: scope.controller.signal }, 60000)
     .then((response) => {
-      const detected = new Set(Array.isArray(response?.sessionIds) ? response.sessionIds : [])
-      const known = new Set(Array.isArray(response?.knownIds) ? response.knownIds : [])
-      // Only ever add ids here: the client's mode-entry mark is authoritative,
-      // and host log evidence merely backfills sessions marked on other
-      // browsers. Absence of evidence proves nothing — a scan can race the
-      // turn that writes it, and a model may legitimately never invoke the
-      // skill tool in a CloudQ session. The only safe deletion is for ids
-      // whose session log no longer exists on disk at all.
-      if (known.size > 0) {
-        for (const sessionId of Array.from(cloudqSessions)) {
-          if (!known.has(sessionId)) cloudqSessions.delete(sessionId)
+      if (scope !== cloudqHistoryScope || scope.controller.signal.aborted) return new Set()
+      const validIds = ids => Array.isArray(ids) ? ids.filter(id => typeof id === 'string' && id) : []
+      const detected = new Set(validIds(response?.sessionIds))
+      const known = new Set(validIds(response?.knownIds))
+      const live = scope.ctx.sessions?.list?.getSnapshot?.()
+      const liveIds = new Set(Array.isArray(live?.ids) ? live.ids : Object.keys(live?.byId ?? {}))
+      // A blank live Session may have no durable log yet. Neither it nor a
+      // local mutation newer than this scan may be deleted by old evidence.
+      if (known.size > 0 && live?.phase === 'ready') {
+        for (const id of Array.from(cloudqSessions)) {
+          if (!known.has(id) && !liveIds.has(id) && (cloudqSessionMutations.get(id) ?? 0) <= revision) {
+            cloudqSessions.delete(id)
+          }
         }
       }
-      for (const sessionId of detected) cloudqSessions.add(sessionId)
+      for (const id of detected) {
+        if ((cloudqSessionMutations.get(id) ?? 0) <= revision || cloudqSessions.has(id)) {
+          cloudqSessions.add(id)
+        }
+      }
       saveCloudqSessions(cloudqSessions)
       window.dispatchEvent(new CustomEvent('dsh-cloudq:sessions-changed'))
       return detected
     })
     .catch(() => new Set())
     .finally(() => {
+      if (cloudqHistorySync !== flight) return
       cloudqHistorySync = null
-      if (reconcileQueued) {
-        reconcileQueued = false
-        void reconcileCloudqSessionsFromHost()
+      if (flight.queued && scope === cloudqHistoryScope && !scope.controller.signal.aborted) {
+        reconcileCloudqSessionsFromHost()
       }
     })
-  return cloudqHistorySync
+  return flight.promise
 }
 
 // The composer claim placed in CloudQ sessions only; a normal session
@@ -706,37 +742,49 @@ const cloudqDraftPrimed = new Set()
 // bundled skill. The seat also reconciles the composer draft with the
 // session's CloudQ state: entering primes the `/cloudq` claim once, and
 // a session that stops being CloudQ drops the claim text.
+function subscribeCloudqSessions(listener) {
+  window.addEventListener('dsh-cloudq:sessions-changed', listener)
+  return () => window.removeEventListener('dsh-cloudq:sessions-changed', listener)
+}
+
+function useCloudqSession(sessionId) {
+  return react.useSyncExternalStore(subscribeCloudqSessions, () => isCloudqSession(sessionId))
+}
+
 function CloudQButton(props) {
-  const sessionId = props?.session?.sessionId
-  const draft = props?.input?.draft
-  const actions = props?.inputActions
+  const sessionId = props.sessionId
+  const draft = props.useInput((input) => input.draft)
+  const actionsRef = react.useRef(props.inputActions)
+  actionsRef.current = props.inputActions
+  const isCloudq = useCloudqSession(sessionId)
 
-  const isCloudq = isCloudqSession(sessionId)
+  react.useEffect(() => {
+    const actions = actionsRef.current
 
-  // Keep the composer draft aligned with the session's CloudQ state:
-  // entering CloudQ primes the skill claim once; a session that stops
-  // being CloudQ (native New Session reuses the blank composer) drops it.
-  if (sessionId && actions?.setDraft) {
-    if (isCloudq && !cloudqDraftPrimed.has(sessionId)) {
-      if (draft === '' || draft === CLOUDQ_DRAFT) {
-        cloudqDraftPrimed.add(sessionId)
-        try {
-          actions.setDraft(CLOUDQ_DRAFT)
-        } catch {
-          // Composer may not yet be ready; the session is already marked.
+    // Reconcile after commit, never update the host input machine in render.
+    if (sessionId && actions?.setDraft) {
+      if (isCloudq && !cloudqDraftPrimed.has(sessionId)) {
+        if (draft === '' || draft === CLOUDQ_DRAFT) {
+          try {
+            actions.setDraft(CLOUDQ_DRAFT)
+            cloudqDraftPrimed.add(sessionId)
+          } catch {
+            // Composer may not yet be ready; retry on its next state change.
+          }
         }
-      }
-    } else if (!isCloudq && cloudqDraftPrimed.has(sessionId)) {
-      cloudqDraftPrimed.delete(sessionId)
-      if (draft === CLOUDQ_DRAFT) {
-        try {
-          actions.setDraft('')
-        } catch {
-          // Composer busy; the mark is already gone.
+      } else if (!isCloudq && cloudqDraftPrimed.has(sessionId)) {
+        cloudqDraftPrimed.delete(sessionId)
+        if (draft === CLOUDQ_DRAFT) {
+          try {
+            actions.setDraft('')
+          } catch {
+            // Composer busy; the mark is already gone.
+          }
         }
       }
     }
-  }
+
+  }, [sessionId, draft, isCloudq])
 
   // The composer seat no longer renders a visible "CloudQ" badge in the
   // input bar. CloudQ mode is conveyed by the sidebar entry being active,
@@ -756,16 +804,47 @@ function CloudQButton(props) {
 // a DOM-only entry, because the input state machine is session-scoped and
 // can only be touched via the slot's owner share. Refs keep the listener
 // closures reading the latest values without re-registering per change.
+function subscribeCloudqSubmission(ctx, sessionId) {
+  try {
+    const sessionCtx = ctx?.sessions?.scope?.(sessionId)
+    const input = sessionCtx?.get('conversation')?.input?.for?.(sessionCtx)
+    const state = input?.state
+    if (!state?.subscribe || !state?.getSnapshot) return undefined
+    const observe = () => {
+      try {
+        const snapshot = state.getSnapshot()
+        const submitting = ['adjudicating', 'submitting', 'sending'].includes(snapshot?.phase)
+        const claim = /^\s*\/cloudq(?:\s|$)/i.test(snapshot?.draft ?? '')
+          || String(snapshot?.claim?.name ?? '').toLowerCase() === 'cloudq'
+        if (submitting && claim) markCloudqSession(sessionId)
+      } catch {
+        // A late store notification may arrive during Session disposal.
+      }
+    }
+    observe()
+    return state.subscribe(observe)
+  } catch {
+    // A Session being released must not break the surrounding input area.
+    return undefined
+  }
+}
+
 function CloudQBridge(props) {
-  const actionsRef = react.useRef(props?.inputActions)
-  actionsRef.current = props?.inputActions
-  const sessionIdRef = react.useRef(props?.session?.sessionId)
-  sessionIdRef.current = props?.session?.sessionId
-  const draftRef = react.useRef(props?.input?.draft)
-  draftRef.current = props?.input?.draft
+  const actionsRef = react.useRef(props.inputActions)
+  actionsRef.current = props.inputActions
+  const sessionIdRef = react.useRef(props.sessionId)
+  sessionIdRef.current = props.sessionId
+  const draft = props.useInput((input) => input.draft)
+  const draftRef = react.useRef(draft)
+  draftRef.current = draft
+
+  // Observe the public submit-state store synchronously: keyboard, button,
+  // Lexical and programmatic submissions all enter the same state machine.
+  react.useEffect(() => subscribeCloudqSubmission(cloudqCtx, props.sessionId), [props.sessionId])
 
   react.useEffect(() => {
     const onDraft = (event) => {
+      if (sessionIdRef.current !== readCurrentSessionId()) return
       const text = typeof event?.detail === 'string' ? event.detail : ''
       const actions = actionsRef.current
       if (text && actions?.setDraft) {
@@ -814,55 +893,77 @@ const CLOUDQ_LOGO_URL = '/api/dsh-cloudq/logo.png'
 
 let cloudqCtx = null
 let cloudqStartOperation = 0
+let cloudqStartCleanup = null
+let lastMainSessionId
+
+// 0.2.x moved navigation out of the Controller. Follow the public mainView
+// ownership count, exactly as ui-session derives its current binding. Keep
+// the previous main during the brief overlap while a new reference opens.
+function currentSessionFromSnapshot(snapshot, previous) {
+  const byId = snapshot?.byId ?? {}
+  if (previous && (byId[previous]?.retainedBy?.mainView ?? 0) > 0) return previous
+  return Object.values(byId).find((row) => (row?.retainedBy?.mainView ?? 0) > 0)?.id
+}
+
+function readCurrentSessionId() {
+  lastMainSessionId = currentSessionFromSnapshot(cloudqCtx?.sessions?.list?.getSnapshot?.(), lastMainSessionId)
+  return lastMainSessionId
+}
+
+function cloudqWorkspaceTarget(ctx, currentId) {
+  const workspace = ctx.workspaces?.list?.getSnapshot?.()
+  const sessions = ctx.sessions?.list?.getSnapshot?.()
+  const items = Array.isArray(workspace?.items) ? workspace.items : []
+  const current = items.find(item => Array.isArray(item.sessionIds) && item.sessionIds.includes(currentId))
+  if (current) return current.workspaceId
+  if (workspace?.phase !== 'ready' || sessions?.phase !== 'ready') return undefined
+  // Match the public Workspace navigation policy for an absent main Session.
+  let target
+  let newest = Number.NEGATIVE_INFINITY
+  for (const item of items) {
+    let latest = Number.NEGATIVE_INFINITY
+    for (const id of Array.isArray(item.sessionIds) ? item.sessionIds : []) {
+      const time = sessions.byId?.[id]?.updatedAt
+      if (typeof time === 'number' && Number.isFinite(time)) latest = Math.max(latest, time)
+    }
+    if (latest === Number.NEGATIVE_INFINITY) latest = Date.parse(item.createdAt)
+    if (target === undefined || latest > newest) {
+      target = item.workspaceId
+      newest = latest
+    }
+  }
+  return target
+}
 
 function startCloudqSession() {
-  if (!cloudqCtx?.workspaces || !cloudqCtx?.sessions?.list) return
+  const ctx = cloudqCtx
+  if (!ctx?.uiWorkspace?.openWorkspace || !ctx?.sessions?.list) return undefined
+  cloudqStartCleanup?.()
   const operation = ++cloudqStartOperation
-  const before = cloudqCtx.sessions.list.getSnapshot()
-  const beforeId = before?.current
-  const beforeSummary = beforeId ? before?.byId?.[beforeId] : undefined
-
-  // DSH intentionally reuses the selected blank session. Its id is already
-  // final, so mark it synchronously and avoid waiting for a change that
-  // will never happen.
-  if (beforeId && beforeSummary?.blank) {
-    markCloudqSession(beforeId)
-    cloudqCtx.workspaces.startSession()
-    return
+  const target = cloudqWorkspaceTarget(ctx, readCurrentSessionId())
+  if (!target) return undefined
+  let cancelled = false
+  const cancel = () => {
+    cancelled = true
+    if (cloudqStartCleanup === cancel) cloudqStartCleanup = null
   }
-
-  let unsubscribe = null
-  let timer = 0
-  const finish = () => {
-    if (unsubscribe) unsubscribe()
-    unsubscribe = null
-    if (timer) window.clearTimeout(timer)
-    timer = 0
-  }
-  const observeTarget = () => {
-    if (operation !== cloudqStartOperation) {
-      finish()
-      return
-    }
-    const next = cloudqCtx.sessions.list.getSnapshot()
-    const nextId = next?.current
-    // A CloudQ start must land on a different provisional blank session.
-    // This prevents an unrelated manual navigation to existing history
-    // from being mistaken for the result of this operation.
-    if (!nextId || nextId === beforeId || !next?.byId?.[nextId]?.blank) return
-    markCloudqSession(nextId)
-    finish()
-  }
-
-  unsubscribe = cloudqCtx.sessions.list.subscribe(observeTarget)
-  timer = window.setTimeout(finish, 10000)
-  try {
-    cloudqCtx.workspaces.startSession()
-    // Some hosts publish synchronously before startSession returns.
-    observeTarget()
-  } catch {
-    finish()
-  }
+  cloudqStartCleanup = cancel
+  // The official callback receives the exact retained target and is skipped
+  // when another navigation supersedes it. Never infer a target from list changes.
+  return Promise.resolve()
+    .then(() => {
+      if (cancelled || cloudqCtx !== ctx || operation !== cloudqStartOperation) return undefined
+      return ctx.uiWorkspace.openWorkspace(target, (id) => {
+        if (cancelled || cloudqCtx !== ctx || operation !== cloudqStartOperation) {
+          throw new Error('CloudQ navigation was cancelled.')
+        }
+        markCloudqSession(id)
+      })
+    })
+    .catch(() => {})
+    .finally(() => {
+      if (cloudqStartCleanup === cancel) cloudqStartCleanup = null
+    })
 }
 
 function createSidebarButton() {
@@ -884,40 +985,55 @@ function createSidebarButton() {
   return button
 }
 
+let sidebarFooterHost = null
+
+function CloudQSidebarFooter() {
+  const hostRef = react.useRef(null)
+  react.useEffect(() => {
+    sidebarFooterHost = hostRef.current
+    window.dispatchEvent(new CustomEvent('dsh-cloudq:sidebar-anchor'))
+    return () => {
+      if (sidebarFooterHost === hostRef.current) sidebarFooterHost = null
+      window.dispatchEvent(new CustomEvent('dsh-cloudq:sidebar-anchor'))
+    }
+  }, [])
+  return react_jsx_runtime.jsx('div', { ref: hostRef, 'data-cloudq-sidebar-fallback': '' })
+}
+
 function installSidebarButton() {
   if (document.getElementById('dsh-cloudq-sidebar-entry')) return () => {}
-
-  let button = null
-  let observer = null
+  const button = createSidebarButton()
+  button.id = 'dsh-cloudq-sidebar-entry'
+  button.dataset.testid = 'cloudq-sidebar-start'
+  let frame = 0
   let disposed = false
-
   const place = () => {
-    if (disposed || document.getElementById('dsh-cloudq-sidebar-entry')) return
-    const host = document.querySelector(SIDEBAR_SELECTOR)
-    if (!host || !host.parentElement) {
-      // Sidebar not mounted yet; retry shortly.
-      window.setTimeout(place, 500)
-      return
+    frame = 0
+    if (disposed) return
+    // Preserve the existing entry position. Only hosts without that mount
+    // point use the declared footer seat; move one node, never duplicate it.
+    const host = document.querySelector(`${SIDEBAR_SELECTOR}:not(.dsh-cloudq-sidebar-btn)`)
+    if (host?.parentElement) {
+      if (host.nextElementSibling !== button) host.insertAdjacentElement('afterend', button)
+    } else if (sidebarFooterHost?.isConnected) {
+      if (button.parentElement !== sidebarFooterHost) sidebarFooterHost.append(button)
+    } else {
+      button.remove()
     }
-    button = createSidebarButton()
-    button.id = 'dsh-cloudq-sidebar-entry'
-    host.insertAdjacentElement('afterend', button)
-
-    observer = new MutationObserver(() => {
-      if (button && !button.isConnected && !disposed) {
-        const freshHost = document.querySelector(SIDEBAR_SELECTOR)
-        if (freshHost) freshHost.insertAdjacentElement('afterend', button)
-      }
-    })
-    observer.observe(host.parentElement, { childList: true, subtree: true })
   }
-
+  const schedule = () => {
+    if (!disposed && !frame) frame = window.requestAnimationFrame(place)
+  }
+  const observer = new MutationObserver(schedule)
+  observer.observe(document.body, { childList: true, subtree: true })
+  window.addEventListener('dsh-cloudq:sidebar-anchor', schedule)
   place()
-
   return () => {
     disposed = true
-    if (observer) observer.disconnect()
-    if (button) button.remove()
+    observer.disconnect()
+    if (frame) window.cancelAnimationFrame(frame)
+    window.removeEventListener('dsh-cloudq:sidebar-anchor', schedule)
+    button.remove()
   }
 }
 
@@ -1004,141 +1120,20 @@ async function runCloudqSelfUpdate(badge, tip) {
   tip.textContent = '服务重启超时，请手动重启 DSH 后刷新页面。'
 }
 
-/** Build the exact visible row order from Host workspace membership. */
-function orderedVisibleSessions(snapshot, workspaces, sortByUpdated) {
-  const archived = new Set(workspaces?.archivedSessionIds ?? [])
-  const assigned = new Set()
-  const ordered = []
-  for (const workspace of workspaces?.items ?? []) {
-    let items = (workspace?.sessionIds ?? [])
-      .map((id) => snapshot?.byId?.[id])
-      .filter(Boolean)
-    if (sortByUpdated) items = items.sort((a, b) => b.updatedAt - a.updatedAt)
-    for (const summary of items) {
-      assigned.add(summary.id)
-      if (summary.origin === 'subagent' || archived.has(summary.id)) continue
-      if (!summary.blank || summary.id === snapshot.current) ordered.push(summary)
-    }
-  }
-  const ungrouped = (snapshot?.ids ?? [])
-    .filter((id) => !assigned.has(id))
-    .map((id) => snapshot?.byId?.[id])
-    .filter((summary) => summary && summary.origin !== 'subagent' && !archived.has(summary.id))
-    .filter((summary) => !summary.blank || summary.id === snapshot.current)
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-  return ordered.concat(ungrouped)
-}
-
-function rowTitle(row) {
-  return row.querySelector('[class*=title]')?.textContent?.trim() ?? ''
-}
-
-/**
- * Decorate visible rows with CloudQ markers. The workspace renderer does
- * not expose session ids in DOM, so first match its exact Host-owned row
- * order (manual and recent-order variants). Only if a collapsed/search
- * view prevents an exact sequence match do we fall back to title matching.
- */
-// Session rows carry no DOM id attribute, but their React fiber holds the
-// session summary (`props.node.id`). Walking the fiber gives an exact mapping
-// that duplicate titles cannot break; order/title matching stays as fallback.
-function rowSessionId(row) {
-  const fiberKey = Object.keys(row).find((key) => key.startsWith('__reactFiber$'))
-  if (!fiberKey) return undefined
-  let fiber = row[fiberKey]
-  for (let depth = 0; fiber && depth < 12; depth += 1) {
-    const props = fiber.memoizedProps
-    const id = props?.node?.id ?? props?.sessionId
-    if (typeof id === 'string' && id.startsWith('session-')) return id
-    fiber = fiber.return
-  }
-  return undefined
-}
-
-function installSessionBadges() {
-  let disposed = false
-  let frame = 0
-  let observer = null
-
-  const sync = () => {
-    frame = 0
-    if (disposed) return
-    const snapshot = cloudqCtx?.sessions?.list?.getSnapshot?.()
-    if (!snapshot) return
-
-    const summaries = Object.values(snapshot.byId ?? {})
-    const byTitle = new Map()
-    for (const summary of summaries) {
-      if (summary?.blank) continue
-      const title = String(summary?.displayTitle ?? summary?.title ?? '')
-      if (!title) continue
-      const bucket = byTitle.get(title) ?? []
-      bucket.push(summary)
-      byTitle.set(title, bucket)
-    }
-
-    const rows = Array.from(document.querySelectorAll('[role="treeitem"][class*=sessionRow]'))
-    const workspaces = cloudqCtx?.workspaces?.list?.getSnapshot?.()
-    const orderVariants = [
-      orderedVisibleSessions(snapshot, workspaces, false),
-      orderedVisibleSessions(snapshot, workspaces, true),
-    ]
-    const exactOrder = orderVariants.find((items) =>
-      items.length === rows.length
-      && items.every((summary, index) => summary.displayTitle === rowTitle(rows[index])),
-    )
-
-    for (const [index, row] of rows.entries()) {
-      const selected = row.getAttribute('aria-selected') === 'true'
-      const titleNode = row.querySelector('[class*=title]')
-      const title = rowTitle(row)
-      const exact = exactOrder?.[index]
-        ?? (selected ? snapshot.byId?.[snapshot.current] : undefined)
-      const candidates = exact ? [exact] : (byTitle.get(title) ?? [])
-      const states = new Set(candidates.map((summary) => isCloudqSession(summary.id)))
-      // The fiber-derived id is exact; without it, a mixed duplicate-title
-      // fallback stays unmarked rather than guessing across namesakes.
-      const fiberId = rowSessionId(row)
-      const cloudq = fiberId !== undefined
-        ? isCloudqSession(fiberId)
-        : candidates.length > 0 && states.size === 1 && states.has(true)
-      const existing = row.querySelector('[data-cloudq-session-badge="true"]')
-
-      if (!cloudq) {
-        existing?.remove()
-        row.removeAttribute('data-cloudq-session')
-        continue
-      }
-      row.dataset.cloudqSession = 'true'
-      if (existing || !titleNode) continue
-      const badge = document.createElement('span')
-      badge.className = 'dsh-cloudq-session-badge'
-      badge.dataset.cloudqSessionBadge = 'true'
-      badge.title = 'CloudQ 会话'
-      badge.textContent = 'CloudQ'
-      titleNode.insertAdjacentElement('afterend', badge)
-    }
-  }
-
-  const schedule = () => {
-    if (disposed || frame !== 0) return
-    frame = window.requestAnimationFrame(sync)
-  }
-  observer = new MutationObserver(schedule)
-  observer.observe(document.body, { childList: true, subtree: true })
-  const unsubscribe = cloudqCtx?.sessions?.list?.subscribe?.(schedule)
-  window.addEventListener('dsh-cloudq:sessions-changed', schedule)
-  schedule()
-
-  return () => {
-    disposed = true
-    if (frame !== 0) window.cancelAnimationFrame(frame)
-    observer?.disconnect()
-    unsubscribe?.()
-    window.removeEventListener('dsh-cloudq:sessions-changed', schedule)
-    document.querySelectorAll('[data-cloudq-session-badge="true"]').forEach((node) => node.remove())
-    document.querySelectorAll('[data-cloudq-session="true"]').forEach((node) => node.removeAttribute('data-cloudq-session'))
-  }
+// The public row identity avoids duplicate-title guesses and React internals.
+// This seat is non-interactive and yields to the host's higher-priority status dot.
+function CloudQSessionBadge(props) {
+  const cloudq = useCloudqSession(props.sessionId)
+  if (!cloudq) return null
+  return react_jsx_runtime.jsx('img', {
+    src: CLOUDQ_LOGO_URL,
+    alt: 'CloudQ',
+    title: 'CloudQ session',
+    width: 16,
+    height: 16,
+    'data-cloudq-session-badge': 'true',
+    'data-cloudq-session-id': props.sessionId,
+  })
 }
 
 // ------------------------------------------------------------------
@@ -1175,6 +1170,23 @@ const CLOUDQ_QUESTIONS = [
 const CLOUDQ_HERO_STYLE_ID = 'dsh-cloudq-hero-styles-v2'
 
 const CLOUDQ_HERO_CSS = `
+.dsh-cloudq-hero-frame { display: contents; }
+.dsh-cloudq-hero-frame[data-cloudq-frame-hero="true"] {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  justify-content: safe center;
+  overflow-y: auto;
+}
+.dsh-cloudq-hero-frame[data-cloudq-frame-hero="true"] > div {
+  flex: none;
+  width: 100%;
+}
+.dsh-cloudq-hero-frame[data-cloudq-frame-hero="true"] [class*=heroWorkspaceRow] {
+  display: flex !important;
+}
+
 body.dsh-cloudq-mode-active [class*=headlineText],
 body.dsh-cloudq-mode-active [class*=previewBadge],
 body.dsh-cloudq-mode-active [class*=fish],
@@ -3488,7 +3500,45 @@ function buildCloudqExpandChip(parent, onClick) {
 // fish + headline + workspace row (so it sits in the same vertical flow).
 // For non-CloudQ sessions we hide the pane via [data-cloudq-hero='active']
 // attribute so a session switch leaves nothing behind.
+let publicHeroAvailable = false
+let publicHeroMount = null
+
+function CloudQHeroFrame(props) {
+  const rootRef = react.useRef(null)
+  const headerRef = react.useRef(null)
+  const bottomRef = react.useRef(null)
+  const currentId = props.useSessions((snapshot) => currentSessionFromSnapshot(snapshot, lastMainSessionId))
+  const cloudq = useCloudqSession(currentId)
+  react.useEffect(() => {
+    const mount = { root: rootRef.current, header: headerRef.current, bottom: bottomRef.current }
+    if (props.hero && mount.root) publicHeroMount = mount
+    window.dispatchEvent(new CustomEvent('dsh-cloudq:hero-anchor'))
+    return () => {
+      if (publicHeroMount === mount) {
+        disposeCloudqWelcome()
+        publicHeroMount = null
+      }
+      window.dispatchEvent(new CustomEvent('dsh-cloudq:hero-anchor'))
+    }
+  }, [props.hero, currentId])
+  // Always retain the wrapper and children: switching from home to a running
+  // conversation must not remount the host's composer or discard its draft.
+  return react_jsx_runtime.jsx('div', {
+    ref: rootRef,
+    className: 'dsh-cloudq-hero-frame',
+    'data-cloudq-hero-frame': '',
+    'data-cloudq-frame-hero': String(props.hero && cloudq),
+    children: [
+      react_jsx_runtime.jsx('div', { ref: headerRef, hidden: !props.hero }),
+      props.children,
+      react_jsx_runtime.jsx('div', { ref: bottomRef, hidden: !props.hero }),
+    ],
+  })
+}
+
 function findHeroRoot() {
+  if (publicHeroAvailable) return publicHeroMount?.root ?? null
+  // 0.2.0/0.2.1 have no frame slot; keep the legacy welcome mount only there.
   return document.querySelector('[class*=composerHero]')
 }
 
@@ -3496,7 +3546,7 @@ function applyCloudqHero(active) {
   const heroRoot = findHeroRoot()
   document.body.classList.toggle('dsh-cloudq-mode-active', active)
 
-  const currentId = cloudqCtx?.sessions?.list?.getSnapshot?.()?.current
+  const currentId = readCurrentSessionId()
   if (!active || !heroRoot || cloudqWelcomeHost !== heroRoot || cloudqWelcomeSession !== currentId) {
     disposeCloudqWelcome()
   }
@@ -3521,13 +3571,18 @@ function applyCloudqHero(active) {
         else renderPanel()
       },
       onDraft: (text) => {
-        if (cloudqCtx?.sessions?.list?.getSnapshot?.()?.current !== currentId) return
+        if (readCurrentSessionId() !== currentId) return
         window.dispatchEvent(new CustomEvent('dsh-cloudq:draft', { detail: text }))
       },
     })
     heroRoot.setAttribute('data-cloudq-welcome-host', '')
-    heroRoot.prepend(cloudqWelcome.header)
-    heroRoot.append(cloudqWelcome.bottom)
+    if (publicHeroMount?.root === heroRoot) {
+      publicHeroMount.header.append(cloudqWelcome.header)
+      publicHeroMount.bottom.append(cloudqWelcome.bottom)
+    } else {
+      heroRoot.prepend(cloudqWelcome.header)
+      heroRoot.append(cloudqWelcome.bottom)
+    }
   }
 
   // Mount against document.body rather than EmptyHero so the icon survives
@@ -3554,16 +3609,12 @@ function installCloudqHero() {
   let newSessionListenerAttached = false
   let unsubscribeSessions = null
   const sync = () => {
-    // `list.current` is the public selection fact and emits on every
-    // session open; fall back to the legacy selection store for older DSH.
-    const currentId = cloudqCtx?.sessions?.list?.getSnapshot?.()?.current
-      ?? cloudqCtx?.sessions?.selection?.getSnapshot?.()?.sessionId
+    const currentId = readCurrentSessionId()
     applyCloudqHero(isCloudqSession(currentId))
   }
   const onNewSessionClick = () => {
     const snapshot = cloudqCtx?.sessions?.list?.getSnapshot?.()
-    const currentId = snapshot?.current
-      ?? cloudqCtx?.sessions?.selection?.getSnapshot?.()?.sessionId
+    const currentId = readCurrentSessionId()
     // The native flow reuses the same id only when the current session is
     // still blank. Never unmark a materialized history session here: this
     // capture listener runs before React opens the new session, so doing so
@@ -3579,6 +3630,7 @@ function installCloudqHero() {
     const candidate = document.querySelector('[class*=newSession]:not(.dsh-cloudq-sidebar-btn)')
     if (!candidate) return false
     if (candidate === newSessionButton && newSessionListenerAttached) return true
+    newSessionButton?.removeEventListener('click', onNewSessionClick, true)
     newSessionButton = candidate
     candidate.addEventListener('click', onNewSessionClick, { capture: true })
     newSessionListenerAttached = true
@@ -3599,10 +3651,12 @@ function installCloudqHero() {
   tryAttach()
   unsubscribeSessions = cloudqCtx?.sessions?.list?.subscribe?.(sync) ?? null
   window.addEventListener('dsh-cloudq:sessions-changed', sync)
+  window.addEventListener('dsh-cloudq:hero-anchor', sync)
   return () => {
     if (observer) observer.disconnect()
     if (unsubscribeSessions) unsubscribeSessions()
     window.removeEventListener('dsh-cloudq:sessions-changed', sync)
+    window.removeEventListener('dsh-cloudq:hero-anchor', sync)
     if (newSessionButton && newSessionListenerAttached) {
       newSessionButton.removeEventListener('click', onNewSessionClick, { capture: true })
       newSessionListenerAttached = false
@@ -3679,6 +3733,9 @@ function requireCloudqCredential() {
 
 async function cloudqRequest(url, init, timeoutMs = 20000) {
   const controller = new AbortController()
+  const onAbort = () => controller.abort()
+  if (init?.signal?.aborted) controller.abort()
+  else init?.signal?.addEventListener('abort', onAbort, { once: true })
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs)
   try {
     const response = await fetch(url, {
@@ -3706,6 +3763,7 @@ async function cloudqRequest(url, init, timeoutMs = 20000) {
     throw new CloudQApiError('网络错误，请稍后重试。', 'network-error')
   } finally {
     window.clearTimeout(timeout)
+    init?.signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -4280,36 +4338,89 @@ function PluginManagerCard() {
 
 // `inputActions` arrives as a component prop from the InputZone owner
 // share; `inject` only declares ctx-level services this plugin consumes.
-const inject = ['slots', 'workspaces', 'sessions', 'remote', 'remote.commands']
+const inject = ['slots']
+
+function subscribeTurnCompletions(list, isCloudq, onComplete) {
+  let previous = new Map()
+  const observe = () => {
+    const next = new Map()
+    for (const [id, summary] of Object.entries(list.getSnapshot()?.byId ?? {})) {
+      const running = summary?.running
+      if (previous.get(id) === true && running === false && isCloudq(id)) onComplete()
+      if (typeof running === 'boolean') next.set(id, running)
+    }
+    previous = next
+  }
+  observe()
+  return list.subscribe(observe)
+}
+
+function compatibilityMessage(result) {
+  if (result?.reason === 'upgrade-required' || /^0\.[01](?:\.|$)/.test(String(result?.version ?? ''))) {
+    return `CloudQ requires DSH 0.2.x (including release candidates). Upgrade DSH ${result.version || ''} to 0.2.x.`
+  }
+  return `CloudQ supports DSH 0.2.x (including release candidates). ${result?.reason || 'Compatibility could not be verified.'}`
+}
 
 function apply(ctx) {
+  // Do not wait on version-specific services before checking support: an
+  // unsupported host must still load the entry and show its upgrade notice.
+  ctx.effect(() => {
+    let disposed = false
+    const compatibilityRequest = new AbortController()
+    let notice = null
+    const showNotice = (result) => {
+      if (disposed) return
+      notice = document.createElement('div')
+      notice.dataset.testid = 'cloudq-compatibility-notice'
+      notice.setAttribute('role', 'status')
+      notice.textContent = compatibilityMessage(result)
+      notice.style.cssText = 'padding:12px;color:var(--dsw-alias-label-primary,#17191c);background:var(--dsw-alias-bg-card,#fff)'
+      document.body.append(notice)
+    }
+    cloudqRequest('/api/dsh-cloudq/compatibility', { signal: compatibilityRequest.signal })
+      .then((result) => {
+        if (disposed) return
+        if (result?.supported !== true) {
+          showNotice(result)
+          return
+        }
+        // inject returns a Fiber, not a disposer. Its parent plugin Fiber
+        // owns service loss, HMR and teardown of all child effects.
+        ctx.inject(['sessions', 'workspaces', 'uiWorkspace'], (clientCtx) => installClient(clientCtx))
+      })
+      .catch(() => showNotice())
+    return () => {
+      disposed = true
+      compatibilityRequest.abort()
+      notice?.remove()
+    }
+  }, 'dsh-cloudq: DSH compatibility gate')
+}
+
+function installClient(ctx) {
   ctx.effect(() => {
     cloudqCtx = ctx
     return () => {
-      if (cloudqCtx === ctx) cloudqCtx = null
+      if (cloudqCtx === ctx) {
+        cloudqStartOperation += 1
+        cloudqStartCleanup?.()
+        cloudqCtx = null
+        lastMainSessionId = undefined
+      }
     }
   }, 'dsh-cloudq: client context')
 
   ctx.effect(() => {
-    let disposed = false
-    const syncHistory = () => {
-      if (disposed) return
-      void reconcileCloudqSessionsFromHost()
-    }
+    const stopHistory = beginCloudqHistorySync(ctx)
     const onStorage = (event) => {
-      if (event.key !== CLOUDQ_STORAGE_KEY) return
-      cloudqSessions = loadCloudqSessions()
-      window.dispatchEvent(new CustomEvent('dsh-cloudq:sessions-changed'))
+      if (event.key === CLOUDQ_STORAGE_KEY) syncCloudqStorage()
     }
     window.addEventListener('storage', onStorage)
-    // Host evidence is the durable backstop for marks made on other browsers
-    // or before this plugin loaded; local send-time marking covers the rest.
-    const backstop = window.setInterval(() => {
-      if (!disposed) void reconcileCloudqSessionsFromHost()
-    }, 30000)
-    syncHistory()
+    const backstop = window.setInterval(reconcileCloudqSessionsFromHost, 30000)
+    reconcileCloudqSessionsFromHost()
     return () => {
-      disposed = true
+      stopHistory()
       window.clearInterval(backstop)
       window.removeEventListener('storage', onStorage)
     }
@@ -4323,17 +4434,7 @@ function apply(ctx) {
     // runtime itself uses for completion notifications.
     const list = ctx?.sessions?.list
     if (!list?.subscribe || !list?.getSnapshot) return undefined
-    const prevRunning = new Map()
-    return list.subscribe(() => {
-      const byId = list.getSnapshot()?.byId ?? {}
-      for (const [id, summary] of Object.entries(byId)) {
-        const running = summary?.running === true
-        if (prevRunning.get(id) === true && !running && cloudqSessions.has(id)) {
-          scheduleArtifactSilentRefresh()
-        }
-        prevRunning.set(id, running)
-      }
-    })
+    return subscribeTurnCompletions(list, isCloudqSession, scheduleArtifactSilentRefresh)
   }, 'dsh-cloudq: refresh artifacts on turn completion')
 
   ctx.effect(() => {
@@ -4352,35 +4453,6 @@ function apply(ctx) {
       disposed = true
     }
   }, 'dsh-cloudq: version check')
-
-  ctx.effect(() => {
-    // Mark the session the moment a `/cloudq` claim is submitted: intercept
-    // the composer's send affordances at capture time, while the draft is
-    // still readable. DSH reuses the current blank session id for the new
-    // conversation, so marking the current id is exact.
-    const markIfCloudqClaim = () => {
-      const textarea = document.querySelector('textarea[class*=input]')
-      const draft = typeof textarea?.value === 'string' ? textarea.value : ''
-      if (!/^\s*\/cloudq(?:\s|$)/i.test(draft)) return
-      const sessionId = cloudqCtx?.sessions?.selection?.getSnapshot?.()?.sessionId
-        ?? cloudqCtx?.sessions?.list?.getSnapshot?.()?.current
-      if (sessionId) markCloudqSession(sessionId)
-    }
-    const onKeyDown = (event) => {
-      if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
-      if (event.target instanceof HTMLTextAreaElement) markIfCloudqClaim()
-    }
-    const onClick = (event) => {
-      const button = event.target?.closest?.('button[class*=primary]')
-      if (button) markIfCloudqClaim()
-    }
-    document.addEventListener('keydown', onKeyDown, true)
-    document.addEventListener('click', onClick, true)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown, true)
-      document.removeEventListener('click', onClick, true)
-    }
-  }, 'dsh-cloudq: mark session on claim submit')
 
   ctx.effect(installStyles, 'dsh-cloudq: styles')
   ctx.effect(
@@ -4423,12 +4495,12 @@ function apply(ctx) {
   ctx.effect(
     () => {
       const slots = ctx.slots
-      return slots.inject('settings.plugin.item', () =>
+      return slots.inject('settings.plugins.tab', () =>
         slots.register(
           {
-            name: 'settings.plugin.item',
+            name: 'settings.plugins.tab',
             id: 'dsh-cloudq',
-            key: 'dsh-cloudq',
+            label: 'CloudQ',
             order: 100,
           },
           CloudQSettingsCard,
@@ -4440,12 +4512,12 @@ function apply(ctx) {
   ctx.effect(
     () => {
       const slots = ctx.slots
-      return slots.inject('settings.plugin.item', () =>
+      return slots.inject('settings.plugins.tab', () =>
         slots.register(
           {
-            name: 'settings.plugin.item',
+            name: 'settings.plugins.tab',
             id: 'dsh-cloudq.plugin-manager',
-            key: 'dsh-plugin-manager',
+            label: 'CloudQ plugin manager',
             order: 110,
           },
           PluginManagerCard,
@@ -4454,8 +4526,30 @@ function apply(ctx) {
     },
     'dsh-cloudq: plugin manager card',
   )
+  ctx.effect(() => ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register(
+    { name: 'sidebar.footer.action', id: 'dsh-cloudq.entry', order: 100 },
+    CloudQSidebarFooter,
+  )), 'dsh-cloudq: sidebar fallback seat')
+  ctx.effect(() => ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register(
+    { name: 'sidebar.session.row.leading', id: 'dsh-cloudq.identity', order: 100 },
+    CloudQSessionBadge,
+  )), 'dsh-cloudq: public session identity badge')
+  ctx.effect(() => ctx.slots.inject('conversation.hero.frame', () => {
+    publicHeroAvailable = true
+    window.dispatchEvent(new CustomEvent('dsh-cloudq:hero-anchor'))
+    const stop = ctx.slots.register(
+      { name: 'conversation.hero.frame', id: 'dsh-cloudq.welcome', order: 100 },
+      CloudQHeroFrame,
+    )
+    return () => {
+      stop()
+      publicHeroAvailable = false
+      publicHeroMount = null
+      disposeCloudqWelcome()
+      window.dispatchEvent(new CustomEvent('dsh-cloudq:hero-anchor'))
+    }
+  }), 'dsh-cloudq: public hero frame')
   ctx.effect(installSidebarButton, 'dsh-cloudq: sidebar CloudQ entry')
-  ctx.effect(installSessionBadges, 'dsh-cloudq: session list badges')
   ctx.effect(installCloudqHero, 'dsh-cloudq: hero chrome swap')
 }
 

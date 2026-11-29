@@ -6,6 +6,7 @@ lib/
 dist/
 build/
 coverage/
+.dsh-compat/
 *.tsbuildinfo
 *.tgz
 

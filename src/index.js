@@ -20,6 +20,8 @@ import { get as httpsGet } from 'node:https'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Schema from '@deepseek-ai/schemastery'
+import { compatibilityMessage, getDshCompatibility, getProfileBaseUrl } from './utils/dsh-compatibility.js'
+import { runProfileUpdate } from './utils/profile-update.js'
 import {
   HttpError,
   assertSafeRequest,
@@ -58,14 +60,6 @@ const PACKAGE_VERSION = (() => {
     return '0.0.0'
   }
 })()
-
-/**
- * Profile directory holding this plugin (`<profile>/node_modules/dsh-cloudq`).
- * Both src/ (dev) and lib/ (packed) sit one level under the package root.
- */
-function profileDirectory() {
-  return resolve(__dirname, '../../..')
-}
 
 /** Fetch the latest published version from the npm registry (best effort). */
 function fetchLatestPackageVersion() {
@@ -118,40 +112,6 @@ function isNewerVersion(latest, current) {
     if (next[index] !== now[index]) return next[index] > now[index]
   }
   return false
-}
-
-const UPDATE_TIMEOUT_MS = 120_000
-
-/** Install the latest published plugin version into the active profile. */
-function runProfileUpdate() {
-  return new Promise((resolveRun, rejectRun) => {
-    const child = spawn('pnpm', ['add', 'dsh-cloudq@latest', '--registry=https://registry.npmjs.org/'], {
-      cwd: profileDirectory(),
-    })
-    let output = ''
-    const collect = (chunk) => {
-      output += chunk
-      if (output.length > 64 * 1024) child.kill()
-    }
-    child.stdout.on('data', collect)
-    child.stderr.on('data', collect)
-    const timer = setTimeout(() => {
-      child.kill()
-      rejectRun(new HttpError(504, 'update-timeout', '更新超时，请检查网络后重试。'))
-    }, UPDATE_TIMEOUT_MS)
-    child.on('error', () => {
-      clearTimeout(timer)
-      rejectRun(new HttpError(502, 'update-failed', '无法启动 pnpm，请在终端手动执行：dsh plugin --profile web add dsh-cloudq'))
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      if (code === 0) {
-        resolveRun()
-      } else {
-        rejectRun(new HttpError(502, 'update-failed', `更新失败：${output.trim().slice(-200) || 'pnpm 执行异常'}`))
-      }
-    })
-  })
 }
 
 /**
@@ -385,38 +345,37 @@ async function detectCloudqSessionIds(ctx) {
 // Plugin entry
 // ---------------------------------------------------------------------------
 
-/** Settings namespace for the browser card (must equal client card `key`). */
-const SETTINGS_NAMESPACE = 'dsh-cloudq'
-
-/** Empty schema; the card is credential-focused and stores nothing. */
+/** CloudQ custom settings pages persist credentials outside Cordis config. */
 export const Config = Schema.object({})
-
-/** Settings namespace for the plugin-manager card. */
-const PLUGIN_MANAGER_NAMESPACE = 'dsh-plugin-manager'
 
 export const name = 'dsh-cloudq'
 
-export const inject = ['skills', 'webServer', 'settings', 'sessionQuery']
+// Version diagnostics must run even when a service was removed or is absent.
+export const inject = []
 
 export function apply(ctx) {
-  // Register a settings namespace so the browser half's CloudQ card has a
-  // Host-side counterpart to pair with (the "插件配置" tab renders the
-  // intersection of Host-served namespaces and cards registered on those
-  // keys). The card itself is credential-focused and does not persist a
-  // schema, so the schema is an empty object.
-  ctx.effect(() => {
-    ctx.settings.register(SETTINGS_NAMESPACE, Config, { base: {} })
-  }, 'dsh-cloudq: settings namespace')
+  const compatibility = getDshCompatibility(ctx)
+  if (!compatibility.supported) console.warn(compatibilityMessage(compatibility))
+  ctx.inject(['webServer'], (webCtx) => {
+    webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact',
+      path: '/api/dsh-cloudq/compatibility',
+      handler: (request, response) => {
+        try {
+          assertSafeRequest(request, 'GET')
+          sendJson(response, 200, { ok: true, ...compatibility })
+        } catch (error) {
+          sendError(response, error)
+        }
+      },
+    }), 'dsh-cloudq: compatibility diagnostics')
+    if (compatibility.supported) applySupported(webCtx)
+  })
+}
 
-  // Host-side counterpart for the plugin-manager card. The card is
-  // action-driven (list / toggle), so the namespace carries no persisted
-  // schema either.
-  ctx.effect(() => {
-    ctx.settings.register(PLUGIN_MANAGER_NAMESPACE, Config, { base: {} })
-  }, 'dsh-cloudq: plugin-manager settings namespace')
-
-  ctx.effect(() => {
-    ctx.skills.register({
+function applySupported(ctx) {
+  ctx.inject(['skills'], (skillCtx) => skillCtx.effect(() => {
+    skillCtx.skills.register({
       name: 'cloudq',
       description:
         '用户咨询腾讯云产品资源、AWS、阿里云等多云资源时，查看智能顾问架构图、架构目录、架构详情、架构评估结果、绘制架构图、开通智能顾问时、AI智能巡检、AI容量监测、AI混沌演练、AI云诊断、主动预警、架构健康度、云运维问答、云资源查询、云成本优化、安全合规、云资源盘点、闲置资源检查、云产品最佳实践等AIOps、ChatOps、CloudOps操作时使用。',
@@ -433,7 +392,7 @@ export function apply(ctx) {
         userInvocable: true,
       },
     })
-  }, 'dsh-cloudq: CloudQ skill')
+  }, 'dsh-cloudq: CloudQ skill'))
 
   ctx.effect(
     () => {
@@ -504,7 +463,7 @@ export function apply(ctx) {
           handler: async (request, response) => {
             try {
               assertSafeRequest(request, 'POST')
-              await runProfileUpdate()
+              await runProfileUpdate(ctx)
               sendJson(response, 200, { ok: true })
             } catch (error) {
               sendError(response, error)
@@ -618,7 +577,7 @@ export function apply(ctx) {
           handler: (request, response) => {
             try {
               assertSafeRequest(request, 'GET')
-              const plugins = listPlugins(ctx.baseUrl)
+              const plugins = listPlugins(getProfileBaseUrl(ctx), ctx.get('profileContext')?.installAnchor)
               sendJson(response, 200, { ok: true, plugins })
             } catch (error) {
               sendError(response, error)
@@ -641,7 +600,7 @@ export function apply(ctx) {
               const id = typeof body?.id === 'string' ? body.id : ''
               if (!id) throw new HttpError(400, 'missing-id', '缺少插件 ID。')
               const disabled = body?.disabled === true
-              const result = setPluginDisabled(ctx.baseUrl, id, disabled)
+              const result = setPluginDisabled(getProfileBaseUrl(ctx), id, disabled, ctx.get('profileContext')?.installAnchor)
               sendJson(response, 200, { ok: true, result })
             } catch (error) {
               sendError(response, error)
