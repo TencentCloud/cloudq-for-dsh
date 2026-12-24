@@ -1,23 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { pathToFileURL } from 'node:url'
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
 import { getDshCompatibility, getProfileBaseUrl, isSupportedDshVersion } from '../../src/utils/dsh-compatibility.js'
 
-const directories = []
-afterEach(() => {
-  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
-})
+vi.mock('@deepseek-ai/dsh-app-boot', () => ({ getDshRuntimeVersion: vi.fn() }))
 
-function runtime(version) {
-  const directory = mkdtempSync(join(tmpdir(), 'cloudq-version-'))
-  directories.push(directory)
-  const packageDirectory = join(directory, 'node_modules/@deepseek-ai/dsh-app-boot')
-  mkdirSync(packageDirectory, { recursive: true })
-  writeFileSync(join(packageDirectory, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-app-boot', version }))
-  return directory
-}
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe('DSH 0.2/0.3 series boundary', () => {
   it.each([
@@ -33,26 +23,25 @@ describe('DSH 0.2/0.3 series boundary', () => {
     expect(isSupportedDshVersion(version)).toBe(false)
   })
 
-  it('uses the launch anchor, not an outdated profile shadow runtime', () => {
-    const host = runtime('0.2.0-rc.1')
-    const shadow = runtime('0.1.1-rc.2')
-    const ctx = { baseUrl: pathToFileURL(`${shadow}/`).href, profileContext: { installAnchor: join(host, 'package.json'), dir: shadow } }
-    expect(getDshCompatibility(ctx)).toEqual({ supported: true, version: '0.2.0-rc.1', reason: null, range: '0.2.x, 0.3.x' })
-    expect(getProfileBaseUrl(ctx)).toBe(pathToFileURL(`${shadow}/`).href)
+  it('resolves the running version through the official runtime API', () => {
+    getDshRuntimeVersion.mockReturnValue('0.3.0-rc.4')
+    expect(getDshCompatibility({})).toEqual({ supported: true, version: '0.3.0-rc.4', reason: null, range: '0.2.x, 0.3.x' })
   })
 
-  it('does not fall back to a misleading profile when the launch anchor is invalid', () => {
-    const shadow = runtime('0.2.2-rc.5')
-    const ctx = { baseUrl: pathToFileURL(`${shadow}/`).href, profileContext: { installAnchor: 'https://invalid.example/package.json', dir: shadow } }
-    expect(getDshCompatibility(ctx)).toMatchObject({ supported: false, version: null, reason: 'unknown-dsh-version' })
+  it('reports an unsupported runtime version', () => {
+    getDshRuntimeVersion.mockReturnValue('0.1.1-rc.2')
+    expect(getDshCompatibility({})).toMatchObject({ supported: false, version: '0.1.1-rc.2', reason: 'unsupported-dsh-version' })
   })
 
-  it('can identify an older runtime from the profile anchor to explain upgrade requirements', () => {
-    const directory = runtime('0.1.1-rc.2')
-    expect(getDshCompatibility({ baseUrl: pathToFileURL(`${directory}/`).href })).toMatchObject({ supported: false, version: '0.1.1-rc.2', reason: 'unsupported-dsh-version' })
-  })
-
-  it('fails closed instead of reading this plugin development installation', () => {
+  it('fails closed when the official runtime API throws', () => {
+    getDshRuntimeVersion.mockImplementation(() => { throw new Error('boom') })
     expect(getDshCompatibility({})).toMatchObject({ supported: false, version: null, reason: 'unknown-dsh-version' })
+  })
+
+  it('resolves the profile base URL from the profile directory', () => {
+    const dir = '/tmp/profile-dir'
+    const ctx = { baseUrl: 'http://fallback', profileContext: { dir } }
+    expect(getProfileBaseUrl(ctx)).toBe(pathToFileURL(`${dir}/`).href)
+    expect(getProfileBaseUrl({ baseUrl: 'http://fallback' })).toBe('http://fallback')
   })
 })

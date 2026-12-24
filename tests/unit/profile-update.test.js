@@ -2,23 +2,25 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
 import { loadProfileOperations, runProfileUpdate, UPDATE_TIMEOUT_MS } from '../../src/utils/profile-update.js'
+
+vi.mock('@deepseek-ai/dsh-app-boot', () => ({ getDshRuntimeVersion: vi.fn() }))
 
 const directories = []
 afterEach(() => {
   vi.useRealTimers()
+  vi.restoreAllMocks()
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 
 function context(version = '0.2.2-rc.5') {
+  getDshRuntimeVersion.mockReturnValue(version)
   const root = mkdtempSync(join(tmpdir(), 'cloudq-update-'))
   directories.push(root)
   const runtime = join(root, 'runtime')
   const dir = join(root, 'profile')
-  const appBoot = join(runtime, 'node_modules/@deepseek-ai/dsh-app-boot')
-  mkdirSync(appBoot, { recursive: true })
   mkdirSync(dir)
-  writeFileSync(join(appBoot, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-app-boot', version }))
   const profile = { name: 'custom-web', dir, installAnchor: join(runtime, 'package.json'), cwd: root, home: join(root, 'home') }
   const unload = new Set()
   const ctx = {

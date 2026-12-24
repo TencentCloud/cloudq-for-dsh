@@ -1,8 +1,6 @@
-/** Resolve the running Harness, never the plugin's development dependencies. */
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { join } from 'node:path'
+/** Resolve the running Harness through the official runtime-version API. */
 import { pathToFileURL } from 'node:url'
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
 
 export const DSH_RANGE = '0.2.x, 0.3.x'
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/
@@ -25,26 +23,10 @@ export function getProfileBaseUrl(ctx) {
     : ctx.baseUrl
 }
 
-function readRuntimeVersion(anchor) {
-  const require = createRequire(anchor)
-  // app-boot is the official runtime-version authority, including packaged apps.
-  const manifestPath = require.resolve('@deepseek-ai/dsh-app-boot/package.json')
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-  return manifest.name === '@deepseek-ai/dsh-app-boot' && typeof manifest.version === 'string'
-    ? manifest.version
-    : null
-}
-
-export function getDshCompatibility(ctx) {
-  const profile = profileContext(ctx)
+export function getDshCompatibility() {
   let version = null
   try {
-    const anchor = typeof profile?.installAnchor === 'string'
-      ? profile.installAnchor
-      : typeof profile?.dir === 'string'
-        ? join(profile.dir, 'package.json')
-        : ctx.baseUrl
-    if (anchor) version = readRuntimeVersion(anchor)
+    version = getDshRuntimeVersion()
   } catch {
     // Do not guess from PATH, this plugin's manifest, or a shadow runtime copy.
   }

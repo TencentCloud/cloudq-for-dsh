@@ -29,7 +29,7 @@ export async function runProfileUpdate(ctx, { loadOperations = loadProfileOperat
     throw new HttpError(503, 'profile-unavailable', 'The active DSH profile is unavailable.')
   }
   if (!getDshCompatibility(ctx).supported) {
-    throw new HttpError(409, 'update-incompatible-runtime', 'Update CloudQ from a supported DSH 0.2.x profile.')
+    throw new HttpError(409, 'update-incompatible-runtime', 'Update CloudQ from a supported DSH 0.2.x or 0.3.x profile.')
   }
 
   const controller = new AbortController()

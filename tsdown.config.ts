@@ -14,10 +14,13 @@ export default defineConfig([
     fixedExtension: false,
     dts: false,
     clean: false,
-    external: [
-      '@deepseek-ai/schemastery',
-      'js-yaml',
-    ],
+    deps: {
+      neverBundle: [
+        '@deepseek-ai/schemastery',
+        'js-yaml',
+        '@deepseek-ai/dsh-app-boot',
+      ],
+    },
   },
   {
     name: `${packageId}/client`,
