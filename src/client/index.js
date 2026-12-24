@@ -4398,12 +4398,32 @@ function apply(ctx) {
   }, 'dsh-cloudq: DSH compatibility gate')
 }
 
-// DSH 0.2.2-rc.3 removed `settings.plugins.tab` in favour of `settings.section`.
-// Prefer the modern slot when the host declares it, falling back for older 0.2.x.
-function settingsTabSlot(ctx) {
-  return typeof ctx.slots?.getVersion === 'function' && ctx.slots.getVersion('settings.section') > 0
-    ? 'settings.section'
-    : 'settings.plugins.tab'
+// DSH 0.3.x removed `settings.plugins.tab` in favour of `settings.section`.
+// `settings.section` is lazily declared by the settings shell, so prefer it
+// only while actually declared and re-evaluate on declaration changes instead
+// of a one-shot probe that can race the shell mount.
+function sectionDeclared(ctx) {
+  return typeof ctx.slots?.specDynamic === 'function' && ctx.slots.specDynamic('settings.section') !== undefined
+}
+
+function installSettingsCard(ctx, id, label, order, Component, effectLabel) {
+  ctx.effect(() => {
+    const slots = ctx.slots
+    let dispose = null
+    const activate = () => {
+      if (dispose) { dispose(); dispose = null }
+      const name = sectionDeclared(ctx) ? 'settings.section' : 'settings.plugins.tab'
+      dispose = slots.inject(name, () => slots.register({ name, id, label, order }, Component))
+    }
+    activate()
+    const stopDeclaration = typeof slots.subscribeDeclaration === 'function'
+      ? slots.subscribeDeclaration('settings.section', activate)
+      : null
+    return () => {
+      stopDeclaration?.()
+      if (dispose) { dispose(); dispose = null }
+    }
+  }, effectLabel)
 }
 
 function installClient(ctx) {
@@ -4500,42 +4520,8 @@ function installClient(ctx) {
     },
     'dsh-cloudq: draft-event bridge',
   )
-  ctx.effect(
-    () => {
-      const slots = ctx.slots
-      const name = settingsTabSlot(ctx)
-      return slots.inject(name, () =>
-        slots.register(
-          {
-            name,
-            id: 'dsh-cloudq',
-            label: 'CloudQ',
-            order: 100,
-          },
-          CloudQSettingsCard,
-        ),
-      )
-    },
-    'dsh-cloudq: settings card',
-  )
-  ctx.effect(
-    () => {
-      const slots = ctx.slots
-      const name = settingsTabSlot(ctx)
-      return slots.inject(name, () =>
-        slots.register(
-          {
-            name,
-            id: 'dsh-cloudq.plugin-manager',
-            label: 'CloudQ plugin manager',
-            order: 110,
-          },
-          PluginManagerCard,
-        ),
-      )
-    },
-    'dsh-cloudq: plugin manager card',
-  )
+  installSettingsCard(ctx, 'dsh-cloudq', 'CloudQ', 100, CloudQSettingsCard, 'dsh-cloudq: settings card')
+  installSettingsCard(ctx, 'dsh-cloudq.plugin-manager', 'CloudQ plugin manager', 110, PluginManagerCard, 'dsh-cloudq: plugin manager card')
   ctx.effect(() => ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register(
     { name: 'sidebar.footer.action', id: 'dsh-cloudq.entry', order: 100 },
     CloudQSidebarFooter,

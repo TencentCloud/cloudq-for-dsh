@@ -492,7 +492,8 @@ describe('client compatibility gate', () => {
       sessions: { list: observable({ byId: {} }) }, workspaces: {}, uiWorkspace: {},
       effect(callback, label) { if (selectedEffects.test(label)) { const stop = callback(); if (stop) cleanup.push(stop) } },
       slots: {
-        getVersion: name => (name === 'settings.section' && hasSection) ? 1 : 0,
+        specDynamic: name => (name === 'settings.section' && hasSection) ? { kind: 'list', scope: 'root' } : undefined,
+        subscribeDeclaration: vi.fn(() => vi.fn()),
         inject: (name, callback) => declared.has(name) ? callback() : () => {},
         register: (options, component) => { entries.push({ options, component }); return vi.fn() },
       },
@@ -512,6 +513,43 @@ describe('client compatibility gate', () => {
     expect(() => dispose()).not.toThrow()
     expect(fiber.dispose).not.toHaveBeenCalled()
     // Model the parent Fiber's automatic child-effect teardown separately.
+    for (const stop of cleanup.reverse()) stop()
+  })
+
+  it('re-evaluates to settings.section when it is declared late', async () => {
+    const env = loadClient()
+    env.fetch.mockResolvedValue({ ok: true, json: async () => ({ supported: true, version: '0.3.0-rc.4' }) })
+    const entries = []
+    const cleanup = []
+    const selectedEffects = /client context|input-bar|draft-event|settings card|plugin manager card|sidebar fallback seat|public session identity badge|public hero frame/
+    const declared = new Set(['conversation.input.left', 'settings.plugins.tab', 'sidebar.footer.action', 'sidebar.session.row.leading', 'conversation.hero.frame'])
+    let sectionDeclared = false
+    const declarationListeners = []
+    const child = {
+      sessions: { list: observable({ byId: {} }) }, workspaces: {}, uiWorkspace: {},
+      effect(callback, label) { if (selectedEffects.test(label)) { const stop = callback(); if (stop) cleanup.push(stop) } },
+      slots: {
+        specDynamic: name => (name === 'settings.section' && sectionDeclared) ? { kind: 'list', scope: 'root' } : undefined,
+        subscribeDeclaration: (_, callback) => { declarationListeners.push(callback); return vi.fn() },
+        inject: (name, callback) => declared.has(name) ? callback() : () => {},
+        register: (options, component) => { entries.push({ options, component }); return vi.fn() },
+      },
+    }
+    let dispose
+    const fiber = { dispose: vi.fn(), then: vi.fn() }
+    const ctx = { effect: callback => { dispose = callback() }, inject: vi.fn((_, callback) => { callback(child); return fiber }) }
+    env.api.apply(ctx)
+    await settle()
+    expect(entries.filter(entry => entry.options.name === 'settings.plugins.tab').map(entry => entry.options.label))
+      .toEqual(['CloudQ', 'CloudQ plugin manager'])
+    // The settings shell mounts later: the declaration listener re-evaluates.
+    sectionDeclared = true
+    declared.add('settings.section')
+    for (const listener of declarationListeners) listener()
+    await settle()
+    expect(entries.filter(entry => entry.options.name === 'settings.section').map(entry => entry.options.label))
+      .toEqual(['CloudQ', 'CloudQ plugin manager'])
+    expect(() => dispose()).not.toThrow()
     for (const stop of cleanup.reverse()) stop()
   })
 })
