@@ -82,8 +82,7 @@
     "js-yaml": "^4.2.0"
   },
   "peerDependencies": {
-    "react": "^18.2.0",
-    "@deepseek-ai/dsh-app-boot": "*"
+    "react": "^18.2.0"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -93,7 +92,6 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.1.0",
     "@deepseek-ai/dsh": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-app-boot": "0.2.2-rc.5",
     "@types/node": "^22.15.0",
     "@types/react": "^18.3.0",
     "eslint": "^10.0.0",

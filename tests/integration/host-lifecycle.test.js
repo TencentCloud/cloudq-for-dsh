@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
 import { apply, inject } from '../../src/index.js'
-
-vi.mock('@deepseek-ai/dsh-app-boot', () => ({ getDshRuntimeVersion: vi.fn() }))
 
 const directories = []
 afterEach(() => {
@@ -14,9 +11,11 @@ afterEach(() => {
 })
 
 function context(version = '0.2.2-rc.5') {
-  getDshRuntimeVersion.mockReturnValue(version)
   const directory = mkdtempSync(join(tmpdir(), 'cloudq-runtime-'))
   directories.push(directory)
+  const runtimePackage = join(directory, 'node_modules/@deepseek-ai/dsh-app-boot')
+  mkdirSync(runtimePackage, { recursive: true })
+  writeFileSync(join(runtimePackage, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-app-boot', version }))
   const routes = []
   const disposers = []
   const ctx = {

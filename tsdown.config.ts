@@ -18,7 +18,6 @@ export default defineConfig([
       neverBundle: [
         '@deepseek-ai/schemastery',
         'js-yaml',
-        '@deepseek-ai/dsh-app-boot',
       ],
     },
   },
