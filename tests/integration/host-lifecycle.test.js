@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
 import { apply, inject } from '../../src/index.js'
+
+vi.mock('@deepseek-ai/dsh-app-boot', () => ({ getDshRuntimeVersion: vi.fn() }))
 
 const directories = []
 afterEach(() => {
@@ -11,11 +14,9 @@ afterEach(() => {
 })
 
 function context(version = '0.2.2-rc.5') {
+  getDshRuntimeVersion.mockReturnValue(version)
   const directory = mkdtempSync(join(tmpdir(), 'cloudq-runtime-'))
   directories.push(directory)
-  const runtimePackage = join(directory, 'node_modules/@deepseek-ai/dsh-app-boot')
-  mkdirSync(runtimePackage, { recursive: true })
-  writeFileSync(join(runtimePackage, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-app-boot', version }))
   const routes = []
   const disposers = []
   const ctx = {
@@ -64,13 +65,13 @@ describe('CloudQ Host lifecycle', () => {
     expect(routes.map(route => route.path)).toContain('/api/dsh-cloudq/credential')
   })
 
-  it.each(['0.1.1-rc.2', '0.3.0-alpha.1', 'not-a-version'])('only registers diagnostics for %s', (version) => {
+  it.each(['0.1.1-rc.2', '0.4.0-alpha.1', 'not-a-version'])('only registers diagnostics for %s', (version) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { ctx, routes } = context(version)
     apply(ctx)
     expect(ctx.skills.register).not.toHaveBeenCalled()
     expect(routes.map(route => route.path)).toEqual(['/api/dsh-cloudq/compatibility'])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DSH 0.2.x'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DSH 0.2.x or 0.3.x'))
   })
 
   it('reports an unsupported runtime even without the web service', () => {
