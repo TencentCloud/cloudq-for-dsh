@@ -434,7 +434,7 @@ describe('client compatibility gate', () => {
     env.api.apply(ctx)
     await settle()
     expect(ctx.inject).not.toHaveBeenCalled()
-    expect(env.body.children[0].textContent).toContain('Upgrade DSH 0.1.1-rc.2 to 0.2.x')
+    expect(env.body.children[0].textContent).toContain('Upgrade DSH 0.1.1-rc.2 to 0.2.x or 0.3.x')
     expect(env.body.children[0].attributes.role).toBe('status')
     dispose()
     expect(env.body.children).toHaveLength(0)
@@ -472,19 +472,27 @@ describe('client compatibility gate', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it.each(['0.2.0-rc.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.3'])('registers the shared business factory on supported %s', async version => {
+  it.each([
+    ['0.2.0-rc.1', false],
+    ['0.2.1-rc.5', false],
+    ['0.2.2-rc.5', true],
+    ['0.2.3-alpha.3', true],
+    ['0.3.0-rc.4', true],
+  ])('registers settings cards on the version-appropriate slot for %s', async (version, hasSection) => {
     const env = loadClient()
     env.fetch.mockResolvedValue({ ok: true, json: async () => ({ supported: true, version }) })
     const entries = []
     const cleanup = []
     const selectedEffects = /client context|input-bar|draft-event|settings card|plugin manager card|sidebar fallback seat|public session identity badge|public hero frame/
-    const declared = new Set(['conversation.input.left', 'settings.plugins.tab', 'sidebar.footer.action', 'sidebar.session.row.leading'])
-    const hasFrame = /^0\.2\.[23]/.test(version)
+    const settingsSlot = hasSection ? 'settings.section' : 'settings.plugins.tab'
+    const declared = new Set(['conversation.input.left', settingsSlot, 'sidebar.footer.action', 'sidebar.session.row.leading'])
+    const hasFrame = /^0\.(2\.[23]|3)/.test(version)
     if (hasFrame) declared.add('conversation.hero.frame')
     const child = {
       sessions: { list: observable({ byId: {} }) }, workspaces: {}, uiWorkspace: {},
       effect(callback, label) { if (selectedEffects.test(label)) { const stop = callback(); if (stop) cleanup.push(stop) } },
       slots: {
+        getVersion: name => (name === 'settings.section' && hasSection) ? 1 : 0,
         inject: (name, callback) => declared.has(name) ? callback() : () => {},
         register: (options, component) => { entries.push({ options, component }); return vi.fn() },
       },
@@ -495,8 +503,9 @@ describe('client compatibility gate', () => {
     env.api.apply(ctx)
     await settle()
     expect(Array.from(ctx.inject.mock.calls[0][0])).toEqual(['sessions', 'workspaces', 'uiWorkspace'])
-    const tabs = entries.filter(entry => entry.options.name === 'settings.plugins.tab')
-    expect(tabs.map(entry => entry.options.label)).toEqual(['CloudQ', 'CloudQ plugin manager'])
+    const cards = entries.filter(entry => entry.options.name === settingsSlot)
+    expect(cards.map(entry => entry.options.label)).toEqual(['CloudQ', 'CloudQ plugin manager'])
+    expect(entries.some(entry => entry.options.name === (hasSection ? 'settings.plugins.tab' : 'settings.section'))).toBe(false)
     expect(entries.some(entry => entry.options.name === 'sidebar.session.row.leading')).toBe(true)
     expect(entries.some(entry => entry.options.name === 'conversation.hero.frame')).toBe(hasFrame)
     expect(env.body.children).toHaveLength(0)

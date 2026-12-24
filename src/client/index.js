@@ -4357,9 +4357,9 @@ function subscribeTurnCompletions(list, isCloudq, onComplete) {
 
 function compatibilityMessage(result) {
   if (result?.reason === 'upgrade-required' || /^0\.[01](?:\.|$)/.test(String(result?.version ?? ''))) {
-    return `CloudQ requires DSH 0.2.x (including release candidates). Upgrade DSH ${result.version || ''} to 0.2.x.`
+    return `CloudQ requires DSH 0.2.x or 0.3.x (including release candidates). Upgrade DSH ${result.version || ''} to 0.2.x or 0.3.x.`
   }
-  return `CloudQ supports DSH 0.2.x (including release candidates). ${result?.reason || 'Compatibility could not be verified.'}`
+  return `CloudQ supports DSH 0.2.x or 0.3.x (including release candidates). ${result?.reason || 'Compatibility could not be verified.'}`
 }
 
 function apply(ctx) {
@@ -4396,6 +4396,14 @@ function apply(ctx) {
       notice?.remove()
     }
   }, 'dsh-cloudq: DSH compatibility gate')
+}
+
+// DSH 0.2.2-rc.3 removed `settings.plugins.tab` in favour of `settings.section`.
+// Prefer the modern slot when the host declares it, falling back for older 0.2.x.
+function settingsTabSlot(ctx) {
+  return typeof ctx.slots?.getVersion === 'function' && ctx.slots.getVersion('settings.section') > 0
+    ? 'settings.section'
+    : 'settings.plugins.tab'
 }
 
 function installClient(ctx) {
@@ -4495,10 +4503,11 @@ function installClient(ctx) {
   ctx.effect(
     () => {
       const slots = ctx.slots
-      return slots.inject('settings.plugins.tab', () =>
+      const name = settingsTabSlot(ctx)
+      return slots.inject(name, () =>
         slots.register(
           {
-            name: 'settings.plugins.tab',
+            name,
             id: 'dsh-cloudq',
             label: 'CloudQ',
             order: 100,
@@ -4512,10 +4521,11 @@ function installClient(ctx) {
   ctx.effect(
     () => {
       const slots = ctx.slots
-      return slots.inject('settings.plugins.tab', () =>
+      const name = settingsTabSlot(ctx)
+      return slots.inject(name, () =>
         slots.register(
           {
-            name: 'settings.plugins.tab',
+            name,
             id: 'dsh-cloudq.plugin-manager',
             label: 'CloudQ plugin manager',
             order: 110,
