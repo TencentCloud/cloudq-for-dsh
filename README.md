@@ -28,8 +28,8 @@ Explore categorized suggestions, plans and usage, artifacts, and the read-only a
 
 ## Requirements
 
-- Node.js `>=22.19.0` for the plugin, plus the runtime requirements of the selected DSH release. DSH `0.2.0` / `0.2.1` prereleases declare `^22.19.0 || >=24.0.0`; `0.2.2` prereleases and `0.2.3-alpha.1` require `>=24.9.0`; `0.2.3-alpha.2` / `0.2.3-alpha.3` require `^24.22.3 || >=26.13.1`.
-- **From plugin `0.5.0`, supported DSH versions are `0.2.x`, including RC and alpha releases.** Versions below `0.2` require an upgrade; `0.1.x` and `0.3.x` or later are not supported.
+- Node.js `>=22.19.0` for the plugin, plus the runtime requirements of the selected DSH release. DSH `0.2.0` / `0.2.1` prereleases declare `^22.19.0 || >=24.0.0`; `0.2.2` prereleases and `0.2.3-alpha.1` require `>=24.9.0`; `0.2.3-alpha.2` / `0.2.3-alpha.3` and `0.3.x` require `^24.22.3 || >=26.13.1`.
+- **From plugin `0.6.0`, supported DSH versions are `0.2.x` and `0.3.x`, including RC and alpha releases.** Versions below `0.2` require an upgrade; `0.1.x` and `0.4.x` or later are not supported.
 - `pnpm` available to the `dsh plugin` command
 - macOS, Linux, or Windows
 - The conversation mode requires Python 3 available as `python3`. Credential setup, welcome suggestions, plans and usage, artifacts, and the architecture viewer do not require Python.
@@ -57,7 +57,7 @@ Open the URL printed by DSH. The conversation input area and sidebar will expose
 
 ## Upgrade and remove
 
-**Upgrading from plugin `0.4.0` to `0.5.0`:** if you use DSH `0.1.x`, first upgrade DSH to a supported `0.2.x` release and satisfy its Node.js requirements, then update the plugin. If you cannot upgrade DSH yet, stay on plugin `0.4.0` and do not update to `0.5.0`; that older combination is outside this maintenance scope.
+**Upgrading from plugin `0.5.0` to `0.6.0`:** plugin `0.6.0` supports both DSH `0.2.x` and `0.3.x`. If you use DSH `0.1.x`, first upgrade DSH to a supported `0.2.x` or `0.3.x` release and satisfy its Node.js requirements, then update the plugin. If you cannot upgrade DSH yet, stay on plugin `0.5.0`; that older combination is outside this maintenance scope.
 
 ```sh
 dsh plugin --profile web update dsh-cloudq

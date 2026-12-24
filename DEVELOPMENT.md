@@ -134,9 +134,9 @@ pnpm run lint && pnpm run typecheck && pnpm run test:all && pnpm run build && pn
 
 ### DSH 版本兼容维护
 
-从插件 `0.5.0` 起，DSH 支持范围仅为 `0.2.x`，包括 RC / alpha 版本；低于 `0.2` 的环境需升级，不支持 `0.1.x`、`0.3.x` 或更高版本。DSH `0.1.x` 用户应先升级宿主再升级插件；如暂不升级 DSH，可暂留插件 `0.4.0`，但该组合不纳入本次维护。版本门槛与能力检测是不同层面的约束：符合 `0.2.x` 不代表可跳过必需服务、插槽和模块契约检查。
+从插件 `0.6.0` 起，DSH 支持范围为 `0.2.x` 与 `0.3.x`，包括 RC / alpha 版本；低于 `0.2` 的环境需升级，不支持 `0.1.x`、`0.4.x` 或更高版本。DSH `0.1.x` 用户应先升级宿主再升级插件；如暂不升级 DSH，可暂留插件 `0.5.0`，但该组合不纳入本次维护。版本门槛与能力检测是不同层面的约束：符合 `0.2.x` / `0.3.x` 不代表可跳过必需服务、插槽和模块契约检查。
 
-以下是 2026-11-29 从 [npm 官方元数据](https://registry.npmjs.org/%40deepseek-ai%2Fdsh)及[上游官方标签](https://github.com/deepseek-ai/deepseek-harness/tags)核实的发布基线，共 22 个预发布版（12 个 RC、10 个 alpha），没有不带预发布后缀的 `0.2.0` / `0.2.1` / `0.2.2` 正式版，也没有已发布的 `0.2.2-alpha.1`。
+以下是 2026-12-24 从 [npm 官方元数据](https://registry.npmjs.org/%40deepseek-ai%2Fdsh)及[上游官方标签](https://github.com/deepseek-ai/deepseek-harness/tags)核实的发布基线，共 28 个预发布版（17 个 RC、11 个 alpha），没有不带预发布后缀的 `0.2.0` / `0.2.1` / `0.2.2` 正式版，也没有已发布的 `0.2.2-alpha.1`。
 
 | 已发布版本组 | Node.js 要求 | 验收关注点 |
 | --- | --- | --- |
@@ -146,6 +146,7 @@ pnpm run lint && pnpm run typecheck && pnpm run test:all && pnpm run build && pn
 | `0.2.2-alpha.2`、`0.2.2-alpha.3`，`0.2.2-rc.1` 至 `0.2.2-rc.5` | `>=24.9.0` | Node.js 门槛变化、Loader / 插槽契约 |
 | `0.2.3-alpha.1` | `>=24.9.0` | alpha 分支独立回归 |
 | `0.2.3-alpha.2`、`0.2.3-alpha.3` | `^24.22.3 || >=26.13.1` | 更高运行时要求、工作区切换与草稿迁移 |
+| `0.3.0-alpha.1`、`0.3.0-rc.1` 至 `0.3.0-rc.5` | `^24.22.3 || >=26.13.1` | settings.section 插槽迁移、官方版本 API |
 
 Node.js 要求逐个核实各官方标签的根 `package.json`；`0.2.0` / `0.2.1` 的 npm CLI 元数据未声明 `engines.node`，不能据此推断没有运行时要求。可对照[最早版本源码](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.0-rc.1/package.json)、[当前 latest 源码](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/package.json)与[当前 alpha 源码](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.3-alpha.3/package.json)。本次核实时 npm `latest` / `next` 为 `0.2.2-rc.5`，`alpha` 为 `0.2.3-alpha.3`；以后维护时重新查询，不能把移动标签当作固定验收版本。
 
@@ -157,10 +158,10 @@ Node.js 要求逐个核实各官方标签的根 `package.json`；`0.2.0` / `0.2.
 
 发布前的版本维护要求：
 
-- 对已发布 `0.2.x` 版本维护静态 / 契约矩阵，并记录精确 DSH 版本、Node.js 版本、验证方式与结果。优先覆盖最早 `0.2.0-rc.1`、`0.2.1` 契约变化段、当前 latest 和当前 alpha；新发布的 `0.2.x` 需要补入矩阵。
+- 对已发布 `0.2.x` / `0.3.x` 版本维护静态 / 契约矩阵，并记录精确 DSH 版本、Node.js 版本、验证方式与结果。优先覆盖最早 `0.2.0-rc.1`、`0.2.1` 契约变化段、当前 latest 和当前 alpha；新发布的 `0.2.x` / `0.3.x` 需要补入矩阵。
 - Host 回归关注版本识别、Skill 注册、`/api/dsh-cloudq/*` 路由与销毁清理。当前插件不注册 Host 设置命名空间，`Config` 为空，AK/SK 经自定义 Web 设置页和本机凭证接口持久化。上游 `0.2.x` 的展示策略 API 为 `settings.configure`，但本插件不以调用该 API 为前提；不能沿用旧 `settings.register`，也不能以静态 API 存在性代替生命周期验证。
 - Client 回归关注 lazy-CJS 单次注册、`dsh.client` 的 `inject` / `external` 声明、标准 Session props 与原生输入动作。`inputActions.setDraft` 是已核实的基础动作；新版本增加的草稿初始化 / 持久化能力须按能力使用，不能无条件要求最早版本具有新方法。
-- 手动或浏览器冒烟覆盖 CloudQ 入口、首页灵感填稿、发送 `/cloudq`、设置、套餐用量、制品、架构画布，以及切换原生新会话时不残留 CloudQ 模式、不误覆盖其他会话草稿。单独覆盖 `0.1.x`、`0.3.x` 及无法识别版本的拒绝 / 诊断行为。
+- 手动或浏览器冒烟覆盖 CloudQ 入口、首页灵感填稿、发送 `/cloudq`、设置、套餐用量、制品、架构画布，以及切换原生新会话时不残留 CloudQ 模式、不误覆盖其他会话草稿。单独覆盖 `0.1.x`、`0.4.x` 及无法识别版本的拒绝 / 诊断行为。
 - “维护目标”“静态契约核对通过”“fixture 测试通过”“真实 DSH 启动 / 浏览器验证通过”必须分开记录。运行时不满足所选 DSH 的 Node.js 要求时，只能记录为该环境下尚未完成真实验证，不能宣称所有版本已测通过，也不能把环境限制当作插件功能失败。
 - 发布验收需确保 `package.json` 与 lockfile 一致，完整门禁通过，并使用构建后的安装包进行真实验证；仅专项测试或源码契约核对通过不等于兼容验收完成。
 
