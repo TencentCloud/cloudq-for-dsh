@@ -92,7 +92,7 @@ describe('transactional DSH profile self-update', () => {
     await expect(runProfileUpdate(ctx)).rejects.toMatchObject({ statusCode: 503, code: 'update-unavailable' })
   })
 
-  it.each(['0.1.1-rc.2', '0.3.0-alpha.1'])('does not invoke an update on unsupported runtime %s', async version => {
+  it.each(['0.1.1-rc.2', '0.4.0-alpha.1'])('does not invoke an update on unsupported runtime %s', async version => {
     const { ctx } = context(version)
     const loadOperations = vi.fn()
     await expect(runProfileUpdate(ctx, { loadOperations })).rejects.toMatchObject({ statusCode: 409, code: 'update-incompatible-runtime' })

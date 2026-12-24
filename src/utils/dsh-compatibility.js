@@ -4,13 +4,13 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-export const DSH_RANGE = '0.2.x'
+export const DSH_RANGE = '0.2.x, 0.3.x'
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?(?:\+[\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*)?$/
 
 export function isSupportedDshVersion(version) {
   if (typeof version !== 'string') return false
   const match = VERSION.exec(version)
-  if (!match || match[1] !== '0' || match[2] !== '2') return false
+  if (!match || match[1] !== '0' || (match[2] !== '2' && match[2] !== '3')) return false
   return !match[4]?.split('.').some(part => /^\d+$/.test(part) && part.length > 1 && part.startsWith('0'))
 }
 
@@ -55,7 +55,7 @@ export function getDshCompatibility(ctx) {
 
 export function compatibilityMessage(compatibility) {
   if (compatibility.reason === 'unknown-dsh-version') {
-    return '[dsh-cloudq] Cannot identify the running DSH version. Launch CloudQ from a DSH 0.2.x Web profile.'
+    return '[dsh-cloudq] Cannot identify the running DSH version. Launch CloudQ from a DSH 0.2.x or 0.3.x Web profile.'
   }
-  return `[dsh-cloudq] DSH ${compatibility.version} is not supported; CloudQ requires DSH 0.2.x. Install a DSH 0.2.x release and restart your Web profile.`
+  return `[dsh-cloudq] DSH ${compatibility.version} is not supported; CloudQ requires DSH 0.2.x or 0.3.x. Install a supported release and restart your Web profile.`
 }
