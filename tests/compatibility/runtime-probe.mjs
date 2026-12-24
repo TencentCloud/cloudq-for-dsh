@@ -1,12 +1,12 @@
 // Test-only plugin loaded by the real DSH profile; never part of the npm package.
 export const name = 'cloudq-compat-probe'
-export const inject = ['webServer']
+export const inject = ['webServer', 'loader']
 
 export function apply(ctx) {
   const profile = ctx.get('profileContext')
   if (profile?.name !== 'cloudq-compat') throw new Error('Compatibility probe requires its isolated test profile')
 
-  const entries = () => [...ctx.root.loader.entries()]
+  const entries = () => [...ctx.loader.entries()]
   const find = target => entries().find(entry => entry.options.name === (
     target === 'cloudq' ? 'dsh-cloudq' : '@deepseek-ai/dsh-skill'
   ))
@@ -33,7 +33,7 @@ export function apply(ctx) {
           const entry = find(target)
           if (!entry) throw new Error(`Missing real Loader entry: ${target}`)
           await entry.parent.tree.update(entry.options.id, { disabled: disabled === 'true' })
-          await ctx.root.loader.await()
+          await ctx.loader.await()
         } else if (request.method !== 'GET') {
           response.writeHead(405).end()
           return

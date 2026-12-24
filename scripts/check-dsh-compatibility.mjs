@@ -313,7 +313,14 @@ async function runSmokeInternal(options, secrets) {
     assert.deepEqual(sessions.body.sessionIds, [])
     const unsafe = await get(`${api}/credential`, { headers: { Origin: 'https://cross-origin.invalid' } })
     assert.equal(unsafe.status, 403)
-    assert.equal(unsafe.body.error.code, 'forbidden-origin')
+    // DSH 0.2.x routes the request to the plugin fence, which returns a JSON
+    // code; 0.3.x rejects cross-site requests at the host layer with a plain
+    // "forbidden" body before the plugin route ever runs.
+    assert.ok(
+      (typeof unsafe.body === 'object' && unsafe.body?.error?.code === 'forbidden-origin')
+      || unsafe.body === 'forbidden',
+      `Unexpected cross-origin body: ${JSON.stringify(unsafe.body)}`,
+    )
     assert.equal((await get(`${api}/credential`, { method: 'POST' })).status, 405)
     assert.equal((await get(`${api}/logo.png`)).status, 200)
     assert.equal((await get(`${api}/welcome.png`)).status, 200)
