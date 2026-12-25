@@ -64,13 +64,13 @@ describe('CloudQ Host lifecycle', () => {
     expect(routes.map(route => route.path)).toContain('/api/dsh-cloudq/credential')
   })
 
-  it.each(['0.1.1-rc.2', '0.3.0-alpha.1', 'not-a-version'])('only registers diagnostics for %s', (version) => {
+  it.each(['0.1.1-rc.2', '0.4.0-alpha.1', 'not-a-version'])('only registers diagnostics for %s', (version) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { ctx, routes } = context(version)
     apply(ctx)
     expect(ctx.skills.register).not.toHaveBeenCalled()
     expect(routes.map(route => route.path)).toEqual(['/api/dsh-cloudq/compatibility'])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DSH 0.2.x'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DSH 0.2.x or 0.3.x'))
   })
 
   it('reports an unsupported runtime even without the web service', () => {

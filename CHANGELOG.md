@@ -2,6 +2,14 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.0] - 2026-12-24
+
+### 兼容性变更
+
+- 从插件 `0.6.0` 起，DSH 支持范围扩展为 `0.2.x` 与 `0.3.x`，包括 RC 和 alpha 版本；不支持 `0.1.x`，也不支持 `0.4.x` 及更高版本。插件 `engines.dsh` 声明放宽为 `>=0.2.0-0 <0.4.0-0`。
+- 设置页与插件管理卡片迁移到 `settings.section` 插槽，并在运行时探测插槽声明：DSH `0.3.x` 已移除 `settings.plugins.tab`，仅剩 `settings.section`；`0.2.2-rc.3` 及以后两个插槽并存，优先使用 `settings.section`（设置卡片从「插件区块内的 tab」变为「设置导航中的独立 section」）；更早的 `0.2.0`~`0.2.2-rc.2` 仅剩旧插槽，回退到 `settings.plugins.tab`。
+- Host 侧版本识别改用官方 `getDshRuntimeVersion` API，替代此前读取 `dsh-app-boot` 包清单的实现；`@deepseek-ai/dsh-app-boot` 声明为 peer 依赖，运行时由宿主提供。
+
 ## [0.5.0] - 2026-11-29
 
 ### 兼容性变更（Breaking）

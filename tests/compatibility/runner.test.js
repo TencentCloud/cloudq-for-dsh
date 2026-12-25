@@ -3,10 +3,10 @@ import { assertDisposedRoutes, createAuthenticatedClient, createProcessLog, isol
   readBootGraph, redactSecrets, RELEASE_MATRIX, safeError } from '../../scripts/check-dsh-compatibility.mjs'
 
 describe('zero-install DSH compatibility runner', () => {
-  it('keeps the verified 22-release inventory distinct from runtime test results', () => {
-    expect(RELEASE_MATRIX).toHaveLength(22)
-    expect(new Set(RELEASE_MATRIX).size).toBe(22)
-    expect(RELEASE_MATRIX).toEqual(expect.arrayContaining(['0.2.0-rc.1', '0.2.1-alpha.1', '0.2.2-alpha.2', '0.2.3-alpha.3']))
+  it('keeps the verified 28-release inventory distinct from runtime test results', () => {
+    expect(RELEASE_MATRIX).toHaveLength(28)
+    expect(new Set(RELEASE_MATRIX).size).toBe(28)
+    expect(RELEASE_MATRIX).toEqual(expect.arrayContaining(['0.2.0-rc.1', '0.2.1-alpha.1', '0.2.2-alpha.2', '0.2.3-alpha.3', '0.3.0-alpha.1', '0.3.0-rc.5']))
   })
 
   it('requires a fixed installation and expected version', () => {

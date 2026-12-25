@@ -1,6 +1,6 @@
 {
   "name": "dsh-cloudq",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "CloudQ integration for DeepSeek Harness with secure credential, workspace, and plugin-management surfaces",
   "license": "MIT",
   "type": "module",
@@ -57,7 +57,7 @@
   },
   "engines": {
     "node": ">=22.19.0",
-    "dsh": ">=0.2.0-0 <0.3.0-0"
+    "dsh": ">=0.2.0-0 <0.4.0-0"
   },
   "packageManager": "pnpm@11.7.0",
   "scripts": {
@@ -108,7 +108,7 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-settings-plugins",
+        "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }
