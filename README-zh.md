@@ -68,7 +68,7 @@ dsh plugin --profile web remove dsh-cloudq
 
 ## 使用步骤
 
-1. 打开 **设置 → 内置插件**，选择 **CloudQ** 页签，再展开凭证卡片。
+1. 打开 **设置**，找到 **CloudQ** 区块，再展开凭证卡片。
 2. 填入腾讯云 `SecretId` 和 `SecretKey`（可前往 [访问密钥控制台](https://console.cloud.tencent.com/cam/capi) 获取）。
 3. 点击 **测试连接** 验证密钥，再点击 **保存配置**；卡片显示 **AKSK有效** 即配置成功。
 4. 从侧栏进入 CloudQ 会话，或通过 `/cloudq` 显式调用技能。未配置凭证时，也可在欢迎页点击 **配置 AK/SK**，在快捷弹窗中完成配置。

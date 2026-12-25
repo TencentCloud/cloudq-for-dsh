@@ -68,7 +68,7 @@ Restart the Web profile after changing the installed package set.
 
 ## Usage
 
-1. Open **Settings → Built-in plugins**, select the **CloudQ** tab, and expand the credential card.
+1. Open **Settings** and find the **CloudQ** section, then expand the credential card.
 2. Enter your Tencent Cloud `SecretId` and `SecretKey` (available from the [CAM console](https://console.cloud.tencent.com/cam/capi)).
 3. Click **测试连接** to validate the pair, then **保存配置**. The card shows **AKSK有效** once the credential is active.
 4. Open a CloudQ conversation from the sidebar, or explicitly invoke `/cloudq`. On the welcome page, unconfigured users can also click **配置 AK/SK** and complete setup in the quick dialog.
