@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { planRelease, runRelease } from '../../scripts/release.mjs'
+import { packRelease, planRelease, runRelease } from '../../scripts/release.mjs'
 
 const directories = []
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }) })
@@ -132,6 +132,26 @@ describe('release execution', () => {
     expect(outputs.result).toBe('superseded')
   })
 
+  it('does not mistake a similar commit title for its own release commit', async () => {
+    const repo = repository()
+    writeFileSync(join(repo.work, 'later.txt'), 'x')
+    repo.git('add', '-A')
+    repo.git('commit', '-q', '-m', 'Release 0.6.0')
+    repo.git('push', '-q', 'origin', 'main')
+    const { run, publish, outputs } = release(repo)
+    await run()
+    expect(publish).not.toHaveBeenCalled()
+    expect(outputs.result).toBe('superseded')
+  })
+
+  it('hands the planned version to the publisher', async () => {
+    const repo = repository()
+    const npm = new Set(['0.6.0'])
+    const publish = vi.fn(async (version) => { npm.add(version) })
+    await release(repo, { npm, publish }).run()
+    expect(publish).toHaveBeenCalledWith('0.7.0')
+  })
+
   it('never publishes when the release commit cannot be pushed', async () => {
     const repo = repository()
     const hooks = join(repo.work, '../origin.git/hooks')
@@ -143,5 +163,27 @@ describe('release execution', () => {
     await expect(run()).rejects.toThrow()
     expect(publish).not.toHaveBeenCalled()
     expect(outputs).toMatchObject({ step: '提交版本号到 main', published: 'false' })
+  })
+})
+
+describe('release packaging', () => {
+  const pack = (repo, npm = new Set(['0.6.0'])) => {
+    const packed = vi.fn(async () => {})
+    return packRelease({ root: repo.work, date: '2026-12-30', pack: packed, isPublished: async version => npm.has(version) }).then(() => packed)
+  }
+
+  it('packs the versioned files without committing or pushing', async () => {
+    const repo = repository()
+    expect(await pack(repo)).toHaveBeenCalledOnce()
+    expect(manifest(repo).version).toBe('0.7.0')
+    expect(repo.git('rev-parse', 'HEAD')).toBe(repo.sha)
+    expect(remote(repo, 'refs/heads/main')).toBe(repo.sha)
+  })
+
+  it('repacks an unpublished release and skips finished ones', async () => {
+    const repo = repository()
+    await expect(release(repo, { publish: async () => { throw new Error('npm down') } }).run()).rejects.toThrow()
+    expect(await pack(repo)).toHaveBeenCalledOnce()
+    expect(await pack(repo, new Set(['0.7.0']))).not.toHaveBeenCalled()
   })
 })

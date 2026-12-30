@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { request as httpRequest } from 'node:http'
 import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
@@ -210,6 +211,17 @@ async function reservePort() {
   return port
 }
 
+/** Status seen by a page whose own domain was re-pointed at the local host. */
+function reboundStatus(port, path) {
+  const authority = `rebound.invalid:${port}`
+  return new Promise((resolveStatus, reject) => {
+    httpRequest({ host: '127.0.0.1', port, path, headers: { Host: authority, Origin: `http://${authority}` } }, (response) => {
+      response.resume()
+      resolveStatus(response.statusCode)
+    }).on('error', reject).end()
+  })
+}
+
 async function stopChild(child, exited) {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
   const kill = signal => {
@@ -321,6 +333,8 @@ async function runSmokeInternal(options, secrets) {
     assert.equal(sessions.status, 200)
     assert.equal(sessions.body.ok, true)
     assert.deepEqual(sessions.body.sessionIds, [])
+    assert.equal(await reboundStatus(port, `${api}/credential`), 403, 'A DNS-rebound page must not reach CloudQ routes')
+    assert.equal((await client.getAnonymous(`${api}/credential`)).status, 401, 'CloudQ routes must require the DSH login')
     const unsafe = await get(`${api}/credential`, { headers: { Origin: 'https://cross-origin.invalid' } })
     assert.equal(unsafe.status, 403)
     // DSH 0.2.x routes the request to the plugin fence, which returns a JSON
@@ -401,7 +415,7 @@ async function runSmokeInternal(options, secrets) {
       elapsedMs: Date.now() - startedAt,
       disposal: { authenticatedCompatibility: 404, authenticatedCredential: 404, anonymousCredential: anonymousFallback.status },
       checks: ['real CLI/profile/Loader', 'isolated launch-token/cookie login', 'actual host version', 'credential isolation', 'sessions',
-        'HTTP origin/method fence', 'static assets', 'real skill list/get', 'authenticated public client roster/bundle GET',
+        'HTTP origin/method fence', 'DNS rebinding and anonymous access', 'static assets', 'real skill list/get', 'authenticated public client roster/bundle GET',
         'skills service removal/replacement', 'authenticated CloudQ disable/dispose/re-enable'],
       notCovered: ['browser rendering/slot interactions', 'authorized cloud API requests', '0.1.x runtime rejection'] }
   } catch (error) {

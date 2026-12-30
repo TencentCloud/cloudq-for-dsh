@@ -18,7 +18,22 @@ describe('automated release workflow', () => {
     expect(ci.on).toHaveProperty('workflow_call')
     expect(ci.on.push).toBeUndefined()
     expect(release.jobs.verify.uses).toBe('./.github/workflows/ci.yml')
-    expect(release.jobs.publish.needs).toBe('verify')
+    expect(release.jobs.package.needs).toBe('verify')
+    expect(release.jobs.publish.needs).toBe('package')
+  })
+
+  it('never runs third-party build code with publishing rights', () => {
+    const commands = JSON.stringify(release.jobs.publish.steps)
+    expect(commands).not.toMatch(/pnpm|npm (?:ci|install)|corepack/)
+    expect(release.jobs.package.permissions).toBeUndefined()
+    expect(release.jobs.package.steps[0].with['persist-credentials']).toBe(false)
+    expect(release.jobs.publish.environment).toBe('npm-release')
+  })
+
+  it('pins third-party actions to immutable commits', () => {
+    for (const job of Object.values(release.jobs)) {
+      for (const step of job.steps ?? []) if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}$/)
+    }
   })
 
   it('grants write access only to the jobs that need it', () => {
@@ -29,7 +44,7 @@ describe('automated release workflow', () => {
   })
 
   it('reports successes and failures', () => {
-    expect(release.jobs.notify.needs).toEqual(['verify', 'publish'])
+    expect(release.jobs.notify.needs).toEqual(['verify', 'package', 'publish'])
     expect(release.jobs.notify.if).toContain('always()')
     expect(JSON.stringify(release.jobs.notify)).toContain('secrets.WECOM_WEBHOOK_URL')
   })

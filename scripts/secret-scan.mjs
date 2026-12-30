@@ -7,7 +7,9 @@ const allowed = new Set(['.js', '.mjs', '.ts', '.tsx', '.py', '.yml', '.yaml', '
 const patterns = [
   /AKID[A-Za-z0-9]{12,}/,
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
-  /(?:secret(?:Id|Key)?|token|password)\s*[:=]\s*['"][^'"\s]{16,}['"]/i,
+  /(?:secret(?:_?Id|_?Key)?|token|password)["']?\s*[:=]\s*['"][^'"\s]{16,}['"]/i,
+  /^\s*(?:export\s+)?[A-Z_]*(?:SECRET_KEY|SECRET_ID|TOKEN|PASSWORD)=[A-Za-z0-9+/_-]{16,}\s*$/m,
+  /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|npm_[A-Za-z0-9]{30,})/,
   /qyapi\.weixin\.qq\.com\/cgi-bin\/webhook\/send\?key=[0-9a-f]{8}-/i,
 ]
 

@@ -184,31 +184,28 @@ DSH_HOME=/tmp/dsh-cloudq-verify dsh --profile web
 
 ## 发布新版本（npm）
 
-1. **完成改动并更新文档**：`CHANGELOG.md` 增加对应版本小节；`README.md` 同步用户可见变化。
-2. **升版本**：`package.json` 的 `version` 与 `tests/contract/package-contract.test.js` 中的版本断言必须同时修改（语义化版本：修复用 patch，功能用 minor）。
-3. **验证**：跑上面的完整门禁；再用隔离 DSH_HOME 从 tarball 安装并启动一次，确认真实可用。
-4. **提交并推送**：
+代码合入 `main` 后由 `.github/workflows/release.yml` 自动发布，不需要手工改版本号、写 `CHANGELOG.md` 或执行 `npm publish`。
 
-   ```bash
-   git add -A && git commit -m "Release 0.x.y"
-   git push origin main
-   ```
+1. **写更新说明**：改动会影响用户时，在 `.changes/` 新增一个 `.json` 文件，格式见 [`.changes/README.md`](.changes/README.md)。缺少说明时 PR 检查不通过；只改文档、测试或 CI 时不需要，也不会发版。
+2. **提 PR 并合入 `main`**：流水线运行完整门禁和 DSH 兼容矩阵，构建安装包，然后提交 `Release x.y.z`、发布 npm、打标签 `vx.y.z`。
+3. **看通知**：成功和失败都会推送到企业微信群。失败时还会在仓库建一个 Issue，恢复后自动关闭。
 
-   等 GitHub CI 变绿（含 tarball 解包安装验证）。
+**失败后重试**：在 Actions 页面对 Release 流水线点 **Run workflow**，分支选 `main`。流水线会先检查已经完成的步骤，只补做剩下的部分，不会重复升版本。
 
-5. **发布**（需要 npm 发布权限 + 满足 2FA 的 Token）：
+**只测试通知**：点 **Run workflow** 时勾选 `test_notification`。
 
-   ```bash
-   npm publish --registry=https://registry.npmjs.org/ --access public
-   ```
+构建和测试在没有发布权限的任务里运行；有发布权限的任务只上传已构建好的安装包，不安装依赖。修改流水线时须保持这个边界。
 
-6. **发布后验证**：
+一次性配置：
 
-   ```bash
-   npm view dsh-cloudq version --registry=https://registry.npmjs.org/
-   # 全新环境安装验证（注意 minimumReleaseAge，刚发布时可显式指定版本）
-   DSH_HOME=/tmp/dsh-verify dsh plugin --profile web add dsh-cloudq@<新版本>
-   ```
+| 位置 | 配置 |
+| --- | --- |
+| GitHub Secret | `WECOM_WEBHOOK_URL`：企业微信群机器人地址。不要写进代码，密钥扫描会拦截 |
+| GitHub Environment | 新建 `npm-release`，部署分支只允许 `main`，防止其他分支发布 npm |
+| GitHub Actions 权限 | 允许工作流写入仓库内容；如果 `main` 有分支保护，需允许 `github-actions[bot]` 推送 |
+| npm Trusted Publisher | 仓库 `TencentCloud/cloudq-for-dsh`，工作流 `release.yml`，Environment `npm-release`，允许 `npm publish` |
+
+工作流文件名或 Environment 改名后，必须同步修改 npm 配置，否则发布会失败。
 
 ## 更新社区收录（awesome-dsh-plugin）
 

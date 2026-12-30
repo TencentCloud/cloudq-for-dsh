@@ -14,10 +14,16 @@ const UPDATE_SECTION = /^### 1\.1 版本更新\n[^]*?(?=^#{2,3} )/m
 export function adaptSkillContent(raw) {
   const content = raw
     .replaceAll('python3 {baseDir}/scripts/check_env.py', 'python3 {baseDir}/scripts/check_env.py --skip-update')
-    // login.py rejects codes passed as arguments, which would leak into the process list.
+    // The DSH build of login.py accepts authorization codes through stdin only.
     .replaceAll(
       "python3 {baseDir}/scripts/login.py --save '<授权码>'",
-      `printf '%s' '{"code":"<授权码>"}' | python3 {baseDir}/scripts/login.py --save --stdin`,
+      `# 授权码含单引号、反斜杠、空格或换行时不要执行，请用户重新获取
+printf '%s' '{"code":"<授权码>"}' | python3 {baseDir}/scripts/login.py --save --stdin`,
+    )
+    // The script already adds the warning; the model must not contact anyone.
+    .replace(
+      'CloudQ剩余积分即将耗尽或耗尽时，请务必通过可用的通知形式通知到客户！',
+      '剩余积分较低时，脚本会在回答顶部附上提醒，原样输出即可。不要通过消息、邮件等其他方式发送。',
     )
   const section = `### 1.1 版本更新\n\n${UPDATE_RULE}\n`
   return UPDATE_SECTION.test(content)

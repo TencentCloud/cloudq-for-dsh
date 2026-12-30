@@ -61,6 +61,27 @@ describe('CloudQ Host lifecycle', () => {
     for (const result of ctx.webServer.register.mock.results) expect(result.value).toHaveBeenCalledOnce()
   })
 
+  it('refuses requests that the DSH connection fence rejects on hosts without route authorization', async () => {
+    const { ctx, routes } = context('0.2.2-rc.5')
+    let rejection = 403
+    ctx.connection = { requestRejection: vi.fn(() => rejection) }
+    apply(ctx)
+    const request = { method: 'GET', headers: { host: 'evil.example:3080', origin: 'http://evil.example:3080' }, socket: { remoteAddress: '127.0.0.1' } }
+    const call = async (route) => {
+      const response = { setHeader() {}, end(body) { this.body = JSON.parse(body) } }
+      await route.handler(request, response)
+      return response
+    }
+    for (const route of routes) {
+      expect(await call(route), route.path).toMatchObject({ statusCode: 403, body: { ok: false, error: { code: 'forbidden-origin' } } })
+    }
+    rejection = 401
+    expect(await call(routes[0])).toMatchObject({ statusCode: 401, body: { error: { code: 'unauthenticated' } } })
+    rejection = undefined
+    expect(await call(routes.find(route => route.path.endsWith('/compatibility')))).toMatchObject({ statusCode: 200 })
+    expect(ctx.connection.requestRejection).toHaveBeenLastCalledWith(request)
+  })
+
   it('keeps HTTP features when skills and sessionQuery are unavailable', () => {
     const { ctx, routes } = context()
     delete ctx.skills

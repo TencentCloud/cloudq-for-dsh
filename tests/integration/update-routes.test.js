@@ -4,14 +4,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 
+let payload = null
 const published = { version: '99.0.0', cloudq: { releases: [{ version: '99.0.0', plugin: ['新功能'] }] } }
 vi.mock('node:https', () => ({
   get: vi.fn((url, options, callback) => {
     const response = Object.assign(new EventEmitter(), { statusCode: 200, resume() {} })
     queueMicrotask(() => {
       callback(response)
-      response.emit('data', JSON.stringify(published))
-      response.emit('end')
+      response.emit('data', payload ?? JSON.stringify(published))
+      if (payload === null) response.emit('end')
     })
     return Object.assign(new EventEmitter(), { destroy() {} })
   }),
@@ -46,6 +47,15 @@ function host() {
 }
 
 describe('update routes', () => {
+  it('answers even when the registry response is unreasonably large', async () => {
+    payload = 'x'.repeat(65 * 1024)
+    try {
+      expect((await host()('version')).body).toMatchObject({ ok: true, latest: null, outdated: false })
+    } finally {
+      payload = null
+    }
+  }, 1000)
+
   it('installs the announced version and reports it as waiting for a restart', async () => {
     const call = host()
     const before = await call('version')

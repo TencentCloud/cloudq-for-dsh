@@ -28,6 +28,16 @@ describe('bundled skill guidance', () => {
     expect(adapted).toContain('| python3 {baseDir}/scripts/login.py --save --stdin')
   })
 
+  it('keeps credit warnings inside the answer', () => {
+    expect(raw).toContain('通过可用的通知形式通知到客户')
+    expect(adapted).not.toContain('通知到客户')
+    expect(adapted).toContain('不要通过消息、邮件等其他方式发送')
+  })
+
+  it('refuses codes that could break out of the shell quotes', () => {
+    expect(adapted).toContain('授权码含单引号、反斜杠、空格或换行时不要执行')
+  })
+
   it('leaves the neighbouring sections untouched', () => {
     const tail = text => text.slice(text.indexOf('### 1.2 '), text.indexOf('### 1.3 '))
     expect(tail(adapted)).toBe(tail(raw))

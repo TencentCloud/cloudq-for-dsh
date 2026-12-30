@@ -8,6 +8,16 @@ describe('committed secret detection', () => {
     expect(findSecrets(address('example'))).toEqual([])
   })
 
+  it.each([
+    ['JSON keys', `"secretKey": "${'x'.repeat(20)}"`],
+    ['snake case', `secret_key = "${'x'.repeat(20)}"`],
+    ['environment files', `TENCENTCLOUD_SECRET_KEY=${'x'.repeat(20)}`],
+    ['GitHub tokens', `ghp_${'x'.repeat(36)}`],
+    ['npm tokens', `npm_${'x'.repeat(36)}`],
+  ])('flags %s', (_, text) => {
+    expect(findSecrets(text)).not.toEqual([])
+  })
+
   it('keeps detecting access keys', () => {
     expect(findSecrets(['AKID', 'x'.repeat(16)].join(''))).toHaveLength(1)
     expect(findSecrets('plain text')).toEqual([])

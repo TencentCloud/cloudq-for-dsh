@@ -26,6 +26,7 @@ import { adaptSkillContent } from './utils/skill-content.js'
 import { describeUpdate } from './utils/update-info.js'
 import {
   HttpError,
+  assertHostAdmission,
   assertSafeRequest,
   readJsonBody,
   sendError,
@@ -75,8 +76,13 @@ function fetchLatestManifest() {
       let body = ''
       res.on('data', (chunk) => {
         body += chunk
-        if (body.length > 64 * 1024) request.destroy()
+        if (body.length > 64 * 1024) {
+          request.destroy()
+          resolvePromise(null)
+        }
       })
+      // A connection cut mid-response emits neither `end` nor a request error.
+      res.on('close', () => resolvePromise(null))
       res.on('end', () => {
         try {
           resolvePromise(JSON.parse(body))
@@ -348,11 +354,27 @@ export const name = 'dsh-cloudq'
 // Version diagnostics must run even when a service was removed or is absent.
 export const inject = []
 
+/** Every CloudQ route goes through the host's request policy. */
+function registerRoute(ctx, route) {
+  return ctx.webServer.register({
+    ...route,
+    handler: (request, response) => {
+      try {
+        assertHostAdmission(ctx, request)
+      } catch (error) {
+        sendError(response, error)
+        return undefined
+      }
+      return route.handler(request, response)
+    },
+  })
+}
+
 export function apply(ctx) {
   const compatibility = getDshCompatibility(ctx)
   if (!compatibility.supported) console.warn(compatibilityMessage(compatibility))
   ctx.inject(['webServer'], (webCtx) => {
-    webCtx.effect(() => webCtx.webServer.register({
+    webCtx.effect(() => registerRoute(webCtx, {
       kind: 'exact',
       path: '/api/dsh-cloudq/compatibility',
       handler: (request, response) => {
@@ -395,7 +417,7 @@ function applySupported(ctx) {
 
       // GET /api/dsh-cloudq/credential — current login state
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/credential',
           handler: async (request, response) => {
@@ -412,7 +434,7 @@ function applySupported(ctx) {
 
       // POST /api/dsh-cloudq/logout — clear stored credentials
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/logout',
           handler: async (request, response) => {
@@ -429,7 +451,7 @@ function applySupported(ctx) {
 
       // GET /api/dsh-cloudq/version — installed vs latest npm version, with release notes.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/version',
           handler: async (request, response) => {
@@ -446,7 +468,7 @@ function applySupported(ctx) {
       // POST /api/dsh-cloudq/update — install the newest release into the
       // active profile. Only runs after the user confirms in the client.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/update',
           handler: async (request, response) => {
@@ -467,7 +489,7 @@ function applySupported(ctx) {
       // POST /api/dsh-cloudq/restart — respawn the DSH host so the updated
       // plugin (host + client halves) actually takes effect.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/restart',
           handler: async (request, response) => {
@@ -485,7 +507,7 @@ function applySupported(ctx) {
       // POST /api/dsh-cloudq/credential/test — validate a manually entered
       // AK/SK pair without writing it to disk.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/credential/test',
           handler: async (request, response) => {
@@ -504,7 +526,7 @@ function applySupported(ctx) {
       // POST /api/dsh-cloudq/credential/save — validate then persist a
       // manually entered AK/SK pair as the active CloudQ credential.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/credential/save',
           handler: async (request, response) => {
@@ -523,7 +545,7 @@ function applySupported(ctx) {
       // GET /api/dsh-cloudq/logo.png — the official CloudQ mark, served from
       // the plugin's assets so the browser can reference it directly.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/logo.png',
           handler: (request, response) => {
@@ -541,7 +563,7 @@ function applySupported(ctx) {
         }),
       )
 
-      disposers.push(ctx.webServer.register({
+      disposers.push(registerRoute(ctx, {
         kind: 'exact',
         path: '/api/dsh-cloudq/welcome.png',
         handler: (request, response) => {
@@ -563,7 +585,7 @@ function applySupported(ctx) {
       // live `disabled` state. Core layers (dsh-base / dsh-web-app) are
       // excluded; the client card renders the returned rows as toggles.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/plugins',
           handler: (request, response) => {
@@ -582,7 +604,7 @@ function applySupported(ctx) {
       // in the user patch file; the host's watchUserPatches HMR applies it
       // without a restart.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/plugins/toggle',
           handler: async (request, response) => {
@@ -601,7 +623,7 @@ function applySupported(ctx) {
         }),
       )
 
-      disposers.push(ctx.webServer.register({
+      disposers.push(registerRoute(ctx, {
         kind: 'exact',
         path: '/api/dsh-cloudq/credits',
         handler: async (request, response) => {
@@ -621,7 +643,7 @@ function applySupported(ctx) {
       // GET /api/dsh-cloudq/usage?start=&end=&limit=&offset= — CloudQ credit
       // overview + per-request detail rows (proxied via tcloud_api.py).
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/usage',
           handler: async (request, response) => {
@@ -660,7 +682,7 @@ function applySupported(ctx) {
       // GET /api/dsh-cloudq/inspirations — CloudQ inspiration suggestions
       // (single request returns all categories; the client filters them).
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/inspirations',
           handler: async (request, response) => {
@@ -683,7 +705,7 @@ function applySupported(ctx) {
       // files. Download URLs are short-lived signed COS URLs returned by the
       // CloudQ API; the Host does not persist or rewrite them.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/artifacts',
           handler: async (request, response) => {
@@ -706,7 +728,7 @@ function applySupported(ctx) {
       // GET /api/dsh-cloudq/sessions — exact historical CloudQ classification
       // derived from durable conversation events rather than browser state.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/sessions',
           handler: async (request, response) => {
@@ -723,7 +745,7 @@ function applySupported(ctx) {
 
       // GET /api/dsh-cloudq/architecture/directories — account directory tree.
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/architecture/directories',
           handler: async (request, response) => {
@@ -745,7 +767,7 @@ function applySupported(ctx) {
 
       // GET /api/dsh-cloudq/architecture/list?folderId=<positive integer>
       disposers.push(
-        ctx.webServer.register({
+        registerRoute(ctx, {
           kind: 'exact',
           path: '/api/dsh-cloudq/architecture/list',
           handler: async (request, response) => {
@@ -770,7 +792,7 @@ function applySupported(ctx) {
         }),
       )
 
-      disposers.push(ctx.webServer.register({
+      disposers.push(registerRoute(ctx, {
         kind: 'exact',
         path: '/api/dsh-cloudq/tessera/editor.js',
         handler: (request, response) => {
@@ -788,7 +810,7 @@ function applySupported(ctx) {
         ['/api/dsh-cloudq/architecture/detail', 'DescribeArchDetail'],
         ['/api/dsh-cloudq/architecture/shapes', 'DescribeProductDiagramListV1'],
       ]) {
-        disposers.push(ctx.webServer.register({
+        disposers.push(registerRoute(ctx, {
           kind: 'exact', path,
           handler: async (request, response) => {
             try {
