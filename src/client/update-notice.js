@@ -7,7 +7,7 @@ const HOUR_MS = 60 * 60 * 1000
 const SNOOZE_MS = 24 * HOUR_MS
 const RESTART_WAIT_MS = 90_000
 // Version checks may never replace a flow the user has already started.
-const CHECKABLE = new Set(['idle', 'available', 'failed'])
+const CHECKABLE = new Set(['idle', 'available', 'failed', 'manual-restart'])
 
 export function createUpdateStore({ request, window }) {
   let snapshot = { status: 'idle', visible: false, message: '', info: null }
@@ -36,6 +36,7 @@ export function createUpdateStore({ request, window }) {
     }
     if (!CHECKABLE.has(snapshot.status)) return
     if (info?.outdated !== true) set('idle', { info: null })
+    else if (info.pendingRestart) set('manual-restart', { info })
     else if (snapshot.status === 'failed') set('failed', { info, message: snapshot.message })
     else set('available', { info })
   }
@@ -114,7 +115,7 @@ export function updateStatusText({ status, message, info }) {
     case 'confirming': return '更新会重启 DSH，正在进行的对话会中断。确认现在更新吗？'
     case 'updating': return '正在安装新版本…'
     case 'restarting': return '安装完成，正在重启 DSH，完成后页面会自动刷新…'
-    case 'manual-restart': return '新版本已安装，请手动重启 DSH，然后刷新页面。'
+    case 'manual-restart': return '新版本已安装，重启 DSH 后生效。如果没有自动重启，请手动重启 DSH 并刷新页面。'
     case 'failed': return `更新失败：${message}`
     default: return `当前版本 ${info.current}，最新版本 ${info.latest}`
   }
@@ -153,8 +154,13 @@ export function renderUpdateNotice({ jsx, snapshot, actions }) {
           jsx('span', { children: `当前 ${info.current}` }, 'current'),
         ],
       }, 'title'),
-      skill && group(`CloudQ skill ${skill.from} → ${skill.to}`, skill.notes),
-      plugin.length > 0 && group('插件功能', plugin),
+      jsx('div', {
+        className: 'dsh-cloudq-update__notes',
+        children: [
+          skill && group(`CloudQ skill ${skill.from} → ${skill.to}`, skill.notes),
+          plugin.length > 0 && group('插件功能', plugin),
+        ],
+      }, 'notes'),
       status !== 'available' && jsx('p', { children: updateStatusText(snapshot) }, 'status'),
       jsx('div', {
         className: 'dsh-cloudq-update__actions',

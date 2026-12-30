@@ -111,7 +111,7 @@ describe('update flow', () => {
   })
 
   it('asks for a manual restart where DSH cannot be restarted automatically', async () => {
-    const { store, request, window } = setup({ version: info(), update: { ok: true, installed: '0.7.0', canRestart: false } })
+    const { store, request, window } = setup({ version: [info(), info('0.7.0', { pendingRestart: '0.7.0' })], update: { ok: true, installed: '0.7.0', canRestart: false } })
     await store.check()
     store.askConfirm()
     await store.update()
@@ -120,6 +120,12 @@ describe('update flow', () => {
     await store.check()
     expect(store.getSnapshot().status).toBe('manual-restart')
     expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it('does not offer an update that is already installed and waiting for a restart', async () => {
+    const { store } = setup({ version: info('0.7.0', { pendingRestart: '0.7.0' }) })
+    await store.check()
+    expect(store.getSnapshot()).toMatchObject({ status: 'manual-restart', visible: true })
   })
 
   it('falls back to a manual restart when the new version never answers', async () => {
@@ -163,6 +169,15 @@ describe('notice content', () => {
     expect(buttons(render(snapshot()))).toEqual(['立即更新', '稍后提醒'])
   })
 
+  it('scrolls long notes without hiding the title or the buttons', () => {
+    const sections = render(snapshot()).props.children.filter(Boolean)
+    const notes = sections.find(node => node.props.className === 'dsh-cloudq-update__notes')
+    expect(text(notes)).toContain('积分提醒')
+    expect(text(notes)).toContain('对话提示')
+    expect(buttons(notes)).toEqual([])
+    expect(text(notes)).not.toContain('有新版本 0.7.0')
+  })
+
   it('hides an area without changes', () => {
     expect(text(render(snapshot({ info: info('0.7.0', { notes: { skill: null, plugin: ['修复'] } }) })))).not.toContain('CloudQ skill')
     expect(text(render(snapshot({ info: info('0.7.0', { notes: { skill: null, plugin: [] } }) })))).not.toContain('插件功能')
@@ -173,7 +188,7 @@ describe('notice content', () => {
     expect(buttons(render(snapshot({ status: 'confirming' })))).toEqual(['确认更新', '取消'])
     expect(buttons(render(snapshot({ status: 'updating' })))).toEqual([])
     expect(buttons(render(snapshot({ status: 'restarting' })))).toEqual([])
-    expect(text(render(snapshot({ status: 'manual-restart' })))).toContain('请手动重启 DSH')
+    expect(text(render(snapshot({ status: 'manual-restart' })))).toContain('重启 DSH 后生效')
     expect(text(render(snapshot({ status: 'failed', message: '原因' })))).toContain('更新失败：原因')
   })
 

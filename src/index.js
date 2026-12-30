@@ -105,6 +105,10 @@ async function latestManifest() {
   return manifest
 }
 
+// DSH swaps the page to the updated client before this process restarts, so
+// the new page must learn that the release is installed but not yet running.
+let pendingRestart = null
+
 /**
  * Restart the DSH host after an update. A detached watcher respawns the same
  * command line the moment this process exits; there is no supervisor, so the
@@ -431,7 +435,7 @@ function applySupported(ctx) {
           handler: async (request, response) => {
             try {
               assertSafeRequest(request, 'GET')
-              sendJson(response, 200, { ok: true, ...describeUpdate(await latestManifest(), PACKAGE_VERSION) })
+              sendJson(response, 200, { ok: true, ...describeUpdate(await latestManifest(), PACKAGE_VERSION), pendingRestart })
             } catch (error) {
               sendError(response, error)
             }
@@ -451,6 +455,7 @@ function applySupported(ctx) {
               const { latest, outdated } = describeUpdate(await latestManifest(), PACKAGE_VERSION)
               const version = outdated ? latest : null
               await runProfileUpdate(ctx, version)
+              pendingRestart = version
               sendJson(response, 200, { ok: true, installed: version, canRestart: process.platform !== 'win32' })
             } catch (error) {
               sendError(response, error)

@@ -448,10 +448,13 @@ linear-gradient(-30deg, transparent 49.5%, #2c2c31 49.5%, #2c2c31 50.5%, transpa
 .dsh-cloudq-version-badge:focus .dsh-cloudq-version-badge__tip {
   display: block;
 }
+/* Matches the composer card through the host's shared width variables. */
 .dsh-cloudq-update {
   box-sizing: border-box;
-  width: 100%;
-  margin-bottom: 8px;
+  flex: none;
+  width: calc(100% - var(--dsh-composer-side-clearance, 0px) - var(--dsh-composer-side-clearance, 0px));
+  max-width: var(--dsh-composer-card-max-width, 100%);
+  margin: 0 auto;
   padding: 12px 14px;
   border: 1px solid var(--dsw-alias-interactive-border, #cdd3da);
   border-radius: 10px;
@@ -470,6 +473,10 @@ linear-gradient(-30deg, transparent 49.5%, #2c2c31 49.5%, #2c2c31 50.5%, transpa
 .dsh-cloudq-update__title span {
   color: var(--dsw-alias-label-tertiary, #8b919c);
   font-size: 12px;
+}
+.dsh-cloudq-update__notes {
+  max-height: min(160px, 20vh);
+  overflow-y: auto;
 }
 .dsh-cloudq-update__group {
   margin-top: 6px;
