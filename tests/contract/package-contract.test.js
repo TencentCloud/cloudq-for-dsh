@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import yaml from 'js-yaml'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { readChanges, readSkillVersion, skillVersionProblem } from '../../scripts/release-notes.mjs'
 
 const root = new URL('../../', import.meta.url)
 const read = path => readFileSync(new URL(path, root), 'utf8')
@@ -9,7 +11,7 @@ const manifest = JSON.parse(read('package.json'))
 describe('npm and DSH package contract', () => {
   it('declares the public package, repository, runtime files, and official registry', () => {
     expect(manifest.name).toBe('dsh-cloudq')
-    expect(manifest.version).toBe('0.6.0')
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/)
     expect(manifest.repository.url).toBe('git+https://github.com/TencentCloud/cloudq-for-dsh.git')
     expect(manifest.homepage).toBe('https://github.com/TencentCloud/cloudq-for-dsh#readme')
     expect(manifest.bugs.url).toBe('https://github.com/TencentCloud/cloudq-for-dsh/issues')
@@ -37,6 +39,13 @@ describe('npm and DSH package contract', () => {
     expect(manifest.devDependencies['@deepseek-ai/dsh-client-runtime']).toBeUndefined()
     const patch = yaml.load(read('cordis.patch.yml'))
     expect(patch).toEqual([{ insert: [{ id: 'ui-dsh-cloudq', name: 'dsh-cloudq' }] }])
+  })
+
+  it('describes the current version and the bundled skill version', async () => {
+    const directory = fileURLToPath(root)
+    expect(skillVersionProblem(manifest, await readChanges(directory), await readSkillVersion(directory))).toBeNull()
+    expect(read('CHANGELOG.md')).toContain(`## [${manifest.version}] - `)
+    if (manifest.cloudq) expect(manifest.cloudq.releases[0].version).toBe(manifest.version)
   })
 
   it('ships required resources and excludes generated Python caches', () => {
