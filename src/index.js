@@ -23,6 +23,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { compatibilityMessage, getDshCompatibility, getProfileBaseUrl } from './utils/dsh-compatibility.js'
 import { runProfileUpdate } from './utils/profile-update.js'
 import { adaptSkillContent } from './utils/skill-content.js'
+import { describeUpdate } from './utils/update-info.js'
 import {
   HttpError,
   assertSafeRequest,
@@ -62,8 +63,8 @@ const PACKAGE_VERSION = (() => {
   }
 })()
 
-/** Fetch the latest published version from the npm registry (best effort). */
-function fetchLatestPackageVersion() {
+/** Fetch the latest published manifest from the npm registry (best effort). */
+function fetchLatestManifest() {
   return new Promise((resolvePromise) => {
     const request = httpsGet('https://registry.npmjs.org/dsh-cloudq/latest', { timeout: 8000 }, (res) => {
       if (res.statusCode !== 200) {
@@ -78,7 +79,7 @@ function fetchLatestPackageVersion() {
       })
       res.on('end', () => {
         try {
-          resolvePromise(JSON.parse(body)?.version ?? null)
+          resolvePromise(JSON.parse(body))
         } catch {
           resolvePromise(null)
         }
@@ -94,25 +95,14 @@ function fetchLatestPackageVersion() {
 
 // Registry answers are cached for ten minutes so every page load costs at
 // most a local read; the TTL only trades a few minutes of badge staleness.
-let latestVersionCache = { at: 0, version: null }
-async function latestPackageVersion() {
-  if (latestVersionCache.version && Date.now() - latestVersionCache.at < 10 * 60 * 1000) {
-    return latestVersionCache.version
+let latestManifestCache = { at: 0, manifest: null }
+async function latestManifest() {
+  if (latestManifestCache.manifest && Date.now() - latestManifestCache.at < 10 * 60 * 1000) {
+    return latestManifestCache.manifest
   }
-  const version = await fetchLatestPackageVersion()
-  if (version) latestVersionCache = { at: Date.now(), version }
-  return version
-}
-
-/** Semver-ish compare: is `latest` strictly newer than `current`? */
-function isNewerVersion(latest, current) {
-  const parse = (value) => String(value).split('.').map((part) => parseInt(part, 10) || 0)
-  const next = parse(latest)
-  const now = parse(current)
-  for (let index = 0; index < 3; index += 1) {
-    if (next[index] !== now[index]) return next[index] > now[index]
-  }
-  return false
+  const manifest = await fetchLatestManifest()
+  if (manifest) latestManifestCache = { at: Date.now(), manifest }
+  return manifest
 }
 
 /**
@@ -433,7 +423,7 @@ function applySupported(ctx) {
         }),
       )
 
-      // GET /api/dsh-cloudq/version — installed vs latest npm version.
+      // GET /api/dsh-cloudq/version — installed vs latest npm version, with release notes.
       disposers.push(
         ctx.webServer.register({
           kind: 'exact',
@@ -441,13 +431,7 @@ function applySupported(ctx) {
           handler: async (request, response) => {
             try {
               assertSafeRequest(request, 'GET')
-              const latest = await latestPackageVersion()
-              sendJson(response, 200, {
-                ok: true,
-                current: PACKAGE_VERSION,
-                latest,
-                outdated: latest !== null && isNewerVersion(latest, PACKAGE_VERSION),
-              })
+              sendJson(response, 200, { ok: true, ...describeUpdate(await latestManifest(), PACKAGE_VERSION) })
             } catch (error) {
               sendError(response, error)
             }
