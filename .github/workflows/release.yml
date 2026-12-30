@@ -1,0 +1,98 @@
+name: Release
+
+# npm Trusted Publishing is bound to this file name. Do not rename it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      test_notification:
+        description: 只发送一条企业微信测试消息，不发布
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: ${{ !inputs.test_notification }}
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+    outputs:
+      result: ${{ steps.release.outputs.result }}
+      step: ${{ steps.release.outputs.step }}
+      release: ${{ steps.release.outputs.release }}
+      published: ${{ steps.release.outputs.published }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.22.3'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - run: corepack enable
+      - run: corepack prepare pnpm@11.7.0 --activate
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: release
+        run: node scripts/release.mjs
+        env:
+          VERIFIED_SHA: ${{ github.sha }}
+
+  notify:
+    needs: [verify, publish]
+    if: >-
+      ${{ always() && (inputs.test_notification
+      || needs.verify.result != 'success'
+      || needs.publish.result != 'success'
+      || needs.publish.outputs.result == 'released') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      STATUS: ${{ inputs.test_notification && 'test' || (needs.verify.result == 'success' && needs.publish.result == 'success') && 'success' || 'failure' }}
+      STEP: ${{ needs.verify.result != 'success' && '自动测试与 DSH 兼容检查' || needs.publish.outputs.step || '准备发布环境' }}
+      RELEASE: ${{ needs.publish.outputs.release }}
+      PUBLISHED: ${{ needs.publish.outputs.published }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Notify WeCom
+        run: node scripts/notify-wecom.mjs
+        env:
+          WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
+      - name: Track the failure in an issue
+        if: ${{ always() && env.STATUS != 'test' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: 自动发布失败
+        run: |
+          issue=$(gh issue list --state open --search "$TITLE in:title" --json number --jq '.[0].number // empty')
+          if [ "$STATUS" = success ]; then
+            if [ -n "$issue" ]; then gh issue close "$issue" --comment "已恢复：$RUN_URL"; fi
+          elif [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "再次失败，步骤：$STEP。$RUN_URL"
+          else
+            gh issue create --title "$TITLE" --body "失败步骤：$STEP。$RUN_URL" --assignee "$GITHUB_ACTOR" \
+              || gh issue create --title "$TITLE" --body "失败步骤：$STEP。$RUN_URL"
+          fi
