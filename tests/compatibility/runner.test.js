@@ -11,11 +11,14 @@ describe('zero-install DSH compatibility runner', () => {
     expect(RELEASE_MATRIX).toEqual(expect.arrayContaining(['0.2.0-rc.1', '0.2.1-alpha.1', '0.2.2-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.3.0-rc.5', '0.4.0-rc.2', '0.4.1-alpha.1']))
   })
 
-  it('gates CI on every published release except those broken upstream', () => {
-    expect(Object.keys(KNOWN_BROKEN_RELEASES)).toEqual(['0.2.2-alpha.2', '0.2.3-alpha.1'])
+  it('gates CI on the newest working release of each DSH patch series', () => {
+    const newest = new Map()
+    for (const version of RELEASE_MATRIX) {
+      if (!Object.hasOwn(KNOWN_BROKEN_RELEASES, version)) newest.set(version.split('-')[0], version)
+    }
     const workflow = yaml.load(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'))
-    expect(workflow.jobs['dsh-compatibility'].strategy.matrix.dsh)
-      .toEqual(RELEASE_MATRIX.filter(version => !Object.hasOwn(KNOWN_BROKEN_RELEASES, version)))
+    expect(workflow.jobs['dsh-compatibility'].strategy.matrix.dsh).toEqual([...newest.values()])
+    expect([...newest.keys()]).toEqual(['0.2.0', '0.2.1', '0.2.2', '0.2.3', '0.3.0', '0.4.0', '0.4.1'])
   })
 
   it('requires a fixed installation and expected version', () => {

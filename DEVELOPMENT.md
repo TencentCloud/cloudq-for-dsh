@@ -149,7 +149,9 @@ pnpm run lint && pnpm run typecheck && pnpm run test:all && pnpm run build && pn
 | `0.3.0-alpha.1`、`0.3.0-rc.1` 至 `0.3.0-rc.5` | `^24.22.3 || >=26.13.1` | settings.section 插槽迁移、官方版本 API |
 | `0.4.0-alpha.1` 至 `0.4.0-alpha.3`、`0.4.0-rc.1`、`0.4.0-rc.2`、`0.4.1-alpha.1` | `^24.22.3 || >=26.13.1` | 工作区环境模型变化 |
 
-`0.2.2-alpha.2` 与 `0.2.3-alpha.1` 因上游自身缺陷无法通过真实宿主检查，列在 `KNOWN_BROKEN_RELEASES` 中，不进入 CI 矩阵；原因见 `scripts/check-dsh-compatibility.mjs`。
+`0.2.2-alpha.2` 与 `0.2.3-alpha.1` 因上游自身缺陷无法通过真实宿主检查，列在 `KNOWN_BROKEN_RELEASES` 中；原因见 `scripts/check-dsh-compatibility.mjs`。
+
+CI 只测每个小版本（如 `0.2.2`、`0.4.0`）中最新的一个可用版本，`tests/compatibility` 会检查矩阵是否符合这条规则。DSH 发布新版本后，更新 `RELEASE_MATRIX` 和 `ci.yml`；怀疑某个旧版本有问题时，用下文的命令单独验证。
 
 Node.js 要求逐个核实各官方标签的根 `package.json`；`0.2.0` / `0.2.1` 的 npm CLI 元数据未声明 `engines.node`，不能据此推断没有运行时要求。可对照[最早版本源码](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.0-rc.1/package.json)、[当前 latest 源码](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/package.json)与[当前 alpha 源码](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.3-alpha.3/package.json)。本次核实时 npm `latest` / `next` 为 `0.2.2-rc.5`，`alpha` 为 `0.2.3-alpha.3`；以后维护时重新查询，不能把移动标签当作固定验收版本。
 
@@ -157,7 +159,7 @@ Node.js 要求逐个核实各官方标签的根 `package.json`；`0.2.0` / `0.2.
 
 本次兼容修正的最终回归记录为 151 个 JS 测试、5 个 Python 测试通过。最终候选安装包在 DSH `0.2.2-rc.5` 中通过真实 Web 认证、本机兼容 / 凭证接口、Skill 注册及停用 / 恢复生命周期验证，并获得用户最新版功能验收通过的反馈。自动验证未对真实收费腾讯云 API 进行业务验收，不能将本机接口和生命周期通过扩大为云端计费 / 功能验收；也不能将 latest 的最终包检查扩大为其余版本均已用最终包重验。
 
-2026-12-30 使用 Node.js `24.22.3` 对 CI 矩阵中的全部 33 个版本运行真实宿主检查，均通过；该检查不含浏览器界面。更新提示条另在 `0.4.0-rc.2` 的浏览器界面中验证，一键更新在 `0.3.0-rc.5` 中从 npm 完整执行过一次。
+2026-12-30 使用 Node.js `24.22.3` 对除上述两个缺陷版本外的全部 33 个已发布版本运行真实宿主检查，均通过；该检查不含浏览器界面。更新提示条另在 `0.4.0-rc.2` 的浏览器界面中验证，一键更新在 `0.3.0-rc.5` 中从 npm 完整执行过一次。
 
 这些记录不代表每个功能均在每版完成系统性 E2E，也不替代随后修改版本号、代码或安装包后的完整门禁与发布冒烟。
 
