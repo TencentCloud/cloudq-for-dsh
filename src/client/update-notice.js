@@ -9,6 +9,15 @@ const RESTART_WAIT_MS = 90_000
 // Version checks may never replace a flow the user has already started.
 const CHECKABLE = new Set(['idle', 'available', 'failed', 'manual-restart'])
 
+/** A 0.6.0 host keeps answering this page, without notes, until it restarts. */
+function readAnswer(answer) {
+  return {
+    ...answer,
+    latest: answer.latest ?? answer.pendingRestart ?? null,
+    notes: answer.notes ?? { skill: null, plugin: [] },
+  }
+}
+
 export function createUpdateStore({ request, window }) {
   let snapshot = { status: 'idle', visible: false, message: '', info: null }
   const listeners = new Set()
@@ -30,13 +39,14 @@ export function createUpdateStore({ request, window }) {
   async function check() {
     let info
     try {
-      info = await request(`${API}/version`)
+      info = readAnswer(await request(`${API}/version`))
     } catch {
       return
     }
-    if (!CHECKABLE.has(snapshot.status)) return
-    if (info?.outdated !== true) set('idle', { info: null })
-    else if (info.pendingRestart) set('manual-restart', { info })
+    // Without an answer from npm there is nothing to conclude.
+    if (!CHECKABLE.has(snapshot.status) || info.latest === null) return
+    if (info.pendingRestart) set('manual-restart', { info })
+    else if (info.outdated !== true) set('idle', { info: null })
     else if (snapshot.status === 'failed') set('failed', { info, message: snapshot.message })
     else set('available', { info })
   }

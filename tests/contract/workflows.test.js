@@ -11,7 +11,10 @@ describe('automated release workflow', () => {
   it('releases what lands on main and never runs two releases at once', () => {
     expect(release.on.push.branches).toEqual(['main'])
     expect(release.on).toHaveProperty('workflow_dispatch')
-    expect(release.concurrency).toEqual({ group: 'release', 'cancel-in-progress': false })
+    // The default queue would silently drop a waiting release.
+    expect(release.concurrency.queue).toBe('max')
+    expect(release.concurrency['cancel-in-progress']).toBeUndefined()
+    expect(release.concurrency.group).toContain('inputs.test_notification')
   })
 
   it('publishes only after the full CI suite passes', () => {
@@ -45,7 +48,11 @@ describe('automated release workflow', () => {
 
   it('reports successes and failures', () => {
     expect(release.jobs.notify.needs).toEqual(['verify', 'package', 'publish'])
-    expect(release.jobs.notify.if).toContain('always()')
+    expect(release.jobs.notify.if).toBe('always()')
+    const [plan, message, issue] = release.jobs.notify.steps.slice(-3)
+    expect(plan.env.NEEDS).toBe('${{ toJSON(needs) }}')
+    expect(message.if).toContain("steps.plan.outputs.status != 'none'")
+    expect(issue.if).toContain('always()')
     expect(JSON.stringify(release.jobs.notify)).toContain('secrets.WECOM_WEBHOOK_URL')
   })
 })

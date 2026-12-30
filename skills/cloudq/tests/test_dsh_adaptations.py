@@ -80,8 +80,22 @@ class BundledSkillTests(unittest.TestCase):
             self.assertEqual(
                 credit_alert.inject_credit_warning(result, fail)["data"]["Content"], "answer")
 
-    def test_task_results_go_through_the_credit_check(self):
-        self.assertTrue(hasattr(tcloud_async_task, "inject_credit_warning"))
+    def test_query_and_poll_print_the_credit_warning(self):
+        credit_alert = importlib.import_module("credit_alert")
+        overview = {"success": True, "data": {"PlanTotal": 500, "PlanRemain": 20}}
+        for command, function in (("query", "query_async_task"), ("poll", "poll_until_complete")):
+            result = {"success": True, "data": {"Status": "completed", "Content": "answer"}}
+            stdout = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+            with self.subTest(command), \
+                    patch.object(credit_alert, "fetch_credit_overview", lambda: overview), \
+                    patch.object(tcloud_async_task, function, return_value=result), \
+                    patch.object(sys, "argv", ["tcloud_async_task.py", command, "chat", "session"]), \
+                    patch.object(sys, "stdout", stdout), \
+                    patch.object(sys, "stderr", io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
+                tcloud_async_task.main()
+                stdout.flush()
+                printed = json.loads(stdout.buffer.getvalue().decode("utf-8"))
+            self.assertIn("仅剩 20", printed["data"]["Content"])
 
 
 if __name__ == "__main__":

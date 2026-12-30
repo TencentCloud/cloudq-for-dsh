@@ -13,6 +13,7 @@ import { applyRelease, nextVersion, readChanges, readSkillVersion } from './rele
 const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com'
 const BOT = ['-c', 'user.name=github-actions[bot]', '-c', `user.email=${BOT_EMAIL}`]
 const VISIBILITY_ATTEMPTS = 30
+const ATTEMPTS_AFTER_ERROR = 6
 
 export function planRelease({ manifest, changes, published, tagged }) {
   const { version } = manifest
@@ -56,6 +57,21 @@ function isOnVerifiedCode(git, manifest, verifiedSha) {
     && git('rev-parse', 'HEAD^') === verifiedSha
 }
 
+/** true or false as npm reports it; null when npm never gave an answer. */
+async function waitUntilPublished({ version, isPublished, attempts, wait }) {
+  let answer = null
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await wait(10_000)
+    try {
+      answer = await isPublished(version)
+    } catch {
+      // Registry errors are temporary; the next attempt decides.
+    }
+    if (answer) return true
+  }
+  return answer
+}
+
 export async function runRelease({ root, verifiedSha, date, publish, isPublished, report, wait }) {
   const git = (...args) => execFileSync('git', [...BOT, ...args], { cwd: root, encoding: 'utf8' }).trim()
 
@@ -84,23 +100,35 @@ export async function runRelease({ root, verifiedSha, date, publish, isPublished
     report('step', '提交版本号到 main')
     git('add', 'package.json', 'CHANGELOG.md', '.changes')
     git('commit', '-q', '-m', `Release ${version}`)
-    git('push', '-q', 'origin', 'HEAD:refs/heads/main')
+    try {
+      git('push', '-q', 'origin', 'HEAD:refs/heads/main')
+    } catch (error) {
+      git('fetch', '-q', 'origin', 'main')
+      if (git('rev-parse', 'FETCH_HEAD') === git('rev-parse', 'HEAD^')) throw error
+      // Newer commits landed meanwhile; their own run releases everything.
+      report('result', 'superseded')
+      return
+    }
   } else {
     report('release', JSON.stringify(manifest.cloudq.releases[0]))
   }
 
   if (action !== 'tag') {
     report('step', '发布 npm')
+    let failure = null
     try {
       await publish(version)
+      report('step', '确认 npm 可以安装新版本')
     } catch (error) {
-      if (!await isPublished(version)) throw error
+      // The upload may have succeeded even though its response was lost.
+      failure = error
     }
-  }
-  report('step', '确认 npm 可以安装新版本')
-  for (let attempt = 1; !await isPublished(version); attempt += 1) {
-    if (attempt === VISIBILITY_ATTEMPTS) throw new Error(`npm 上仍查不到 ${version}`)
-    await wait(10_000)
+    const attempts = failure ? ATTEMPTS_AFTER_ERROR : VISIBILITY_ATTEMPTS
+    const visible = await waitUntilPublished({ version, isPublished, attempts, wait })
+    if (!visible) {
+      report('published', failure && visible === false ? 'false' : 'unknown')
+      throw failure ?? new Error(`npm 上仍查不到 ${version}`)
+    }
   }
   report('published', 'true')
 

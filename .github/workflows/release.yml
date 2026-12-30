@@ -14,9 +14,10 @@ on:
 permissions:
   contents: read
 
+# Every push waits its turn; the default queue would drop waiting releases.
 concurrency:
-  group: release
-  cancel-in-progress: false
+  group: ${{ inputs.test_notification && 'release-notification-test' || 'release' }}
+  queue: max
 
 jobs:
   verify:
@@ -82,20 +83,12 @@ jobs:
 
   notify:
     needs: [verify, package, publish]
-    if: >-
-      ${{ always() && (inputs.test_notification
-      || needs.verify.result != 'success'
-      || needs.publish.result != 'success'
-      || needs.publish.outputs.result == 'released') }}
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write
     env:
-      STATUS: ${{ inputs.test_notification && 'test' || (needs.verify.result == 'success' && needs.publish.result == 'success') && 'success' || 'failure' }}
-      STEP: ${{ needs.verify.result != 'success' && '自动测试与 DSH 兼容检查' || needs.package.result != 'success' && '构建安装包' || needs.publish.outputs.step || '准备发布环境' }}
-      RELEASE: ${{ needs.publish.outputs.release }}
-      PUBLISHED: ${{ needs.publish.outputs.published }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -103,19 +96,31 @@ jobs:
         with:
           node-version: '24.22.3'
           package-manager-cache: false
+      - id: plan
+        run: node scripts/notify-wecom.mjs plan
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          TEST: ${{ inputs.test_notification || false }}
       - name: Notify WeCom
+        if: ${{ steps.plan.outputs.status != 'none' }}
         run: node scripts/notify-wecom.mjs
         env:
+          STATUS: ${{ steps.plan.outputs.status }}
+          STEP: ${{ steps.plan.outputs.step }}
+          RELEASE: ${{ needs.publish.outputs.release }}
+          PUBLISHED: ${{ needs.publish.outputs.published }}
           WECOM_WEBHOOK_URL: ${{ secrets.WECOM_WEBHOOK_URL }}
       - name: Track the failure in an issue
-        if: ${{ always() && env.STATUS != 'test' }}
+        if: ${{ always() && (steps.plan.outputs.issue == 'open' || steps.plan.outputs.issue == 'close') }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          ACTION: ${{ steps.plan.outputs.issue }}
+          STEP: ${{ steps.plan.outputs.step }}
           TITLE: 自动发布失败
         run: |
           issue=$(gh issue list --state open --app github-actions --search "$TITLE in:title" --json number --jq '.[0].number // empty')
-          if [ "$STATUS" = success ]; then
+          if [ "$ACTION" = close ]; then
             if [ -n "$issue" ]; then gh issue close "$issue" --comment "已恢复：$RUN_URL"; fi
           elif [ -n "$issue" ]; then
             gh issue comment "$issue" --body "再次失败，步骤：$STEP。$RUN_URL"

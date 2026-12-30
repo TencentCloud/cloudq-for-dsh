@@ -475,6 +475,7 @@ function applySupported(ctx) {
             try {
               assertSafeRequest(request, 'POST')
               const { latest, outdated } = describeUpdate(await latestManifest(), PACKAGE_VERSION)
+              if (latest === null) throw new HttpError(503, 'registry-unavailable', '暂时无法连接 npm，请稍后重试。')
               const version = outdated ? latest : null
               await runProfileUpdate(ctx, version)
               pendingRestart = version

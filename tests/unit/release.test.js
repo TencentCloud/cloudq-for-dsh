@@ -144,6 +144,48 @@ describe('release execution', () => {
     expect(outputs.result).toBe('superseded')
   })
 
+  it('steps aside when main advances before the release commit is pushed', async () => {
+    const repo = repository()
+    const other = join(repo.work, '../other')
+    execFileSync('git', ['clone', '-q', join(repo.work, '../origin.git'), other], { stdio: 'ignore' })
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=o', '-c', 'user.email=o@example.com', ...args], { cwd: other, stdio: 'ignore' })
+    const { run, publish, outputs } = release(repo, { options: {
+      isPublished: async () => {
+        git('commit', '-q', '--allow-empty', '-m', 'later')
+        git('push', '-q', 'origin', 'HEAD:main')
+        return true
+      },
+    } })
+    await run()
+    expect(outputs.result).toBe('superseded')
+    expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('tolerates registry errors while waiting for the new version', async () => {
+    const repo = repository()
+    const answers = [true, new Error('HTTP 503'), false, true]
+    const isPublished = vi.fn(async () => {
+      const answer = answers.length > 1 ? answers.shift() : answers[0]
+      if (answer instanceof Error) throw answer
+      return answer
+    })
+    const { run, outputs } = release(repo, { publish: vi.fn(async () => {}), options: { isPublished } })
+    await run()
+    expect(outputs).toMatchObject({ result: 'released', published: 'true' })
+  })
+
+  it('does not claim users are unaffected when npm cannot confirm', async () => {
+    const repo = repository()
+    let first = true
+    const isPublished = async () => {
+      if (first) { first = false; return true }
+      throw new Error('HTTP 503')
+    }
+    const { run, outputs } = release(repo, { publish: vi.fn(async () => { throw new Error('socket closed') }), options: { isPublished } })
+    await expect(run()).rejects.toThrow('socket closed')
+    expect(outputs.published).toBe('unknown')
+  })
+
   it('hands the planned version to the publisher', async () => {
     const repo = repository()
     const npm = new Set(['0.6.0'])

@@ -453,11 +453,14 @@ describe('plugin update entry points', () => {
     env.body.append(button)
     const dispose = env.api.installVersionBadge()
     const [badge] = button.children
-    const click = () => badge.events.get('click')({ preventDefault() {}, stopPropagation() {} })
+    const click = (detail = 1) => badge.events.get('click')({ detail, preventDefault() {}, stopPropagation() {} })
     expect(badge.children[0].textContent).toBe('当前版本 0.6.0，最新版本 0.7.0，点击更新')
     click()
     expect(store.getSnapshot().status).toBe('confirming')
     expect(badge.children[0].textContent).toContain('再次点击确认')
+    // The second half of a double click is not a confirmation.
+    click(2)
+    expect(store.getSnapshot().status).toBe('confirming')
     store.cancel()
     store.snooze()
     expect(button.children).toEqual([badge])

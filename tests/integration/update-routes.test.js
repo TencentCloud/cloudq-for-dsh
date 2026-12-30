@@ -50,7 +50,10 @@ describe('update routes', () => {
   it('answers even when the registry response is unreasonably large', async () => {
     payload = 'x'.repeat(65 * 1024)
     try {
-      expect((await host()('version')).body).toMatchObject({ ok: true, latest: null, outdated: false })
+      const call = host()
+      expect((await call('version')).body).toMatchObject({ ok: true, latest: null, outdated: false })
+      expect(await call('update', 'POST')).toMatchObject({ status: 503, body: { error: { code: 'registry-unavailable' } } })
+      expect(runProfileUpdate).not.toHaveBeenCalled()
     } finally {
       payload = null
     }

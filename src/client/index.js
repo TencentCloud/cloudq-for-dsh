@@ -1140,6 +1140,8 @@ function createVersionBadge() {
   badge.addEventListener('click', (event) => {
     event.preventDefault()
     event.stopPropagation()
+    // A double click must not skip the confirmation.
+    if (event.detail > 1) return
     if (cloudqUpdates.getSnapshot().status === 'confirming') void cloudqUpdates.update()
     else cloudqUpdates.askConfirm()
   })

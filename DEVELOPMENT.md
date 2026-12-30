@@ -190,7 +190,7 @@ DSH_HOME=/tmp/dsh-cloudq-verify dsh --profile web
 2. **提 PR 并合入 `main`**：流水线运行完整门禁和 DSH 兼容矩阵，构建安装包，然后提交 `Release x.y.z`、发布 npm、打标签 `vx.y.z`。
 3. **看通知**：成功和失败都会推送到企业微信群。失败时还会在仓库建一个 Issue，恢复后自动关闭。
 
-**失败后重试**：在 Actions 页面对 Release 流水线点 **Run workflow**，分支选 `main`。流水线会先检查已经完成的步骤，只补做剩下的部分，不会重复升版本。
+**失败后重试**：在 Actions 页面对 Release 流水线点 **Run workflow**，分支选 `main`。流水线会先检查已经完成的步骤，只补做剩下的部分，不会重复升版本。如果失败后又合入了新的更新说明，会直接发布下一个版本号，跳过未发布的那个；用户在更新提示里仍能看到两版内容。
 
 **只测试通知**：点 **Run workflow** 时勾选 `test_notification`。
 

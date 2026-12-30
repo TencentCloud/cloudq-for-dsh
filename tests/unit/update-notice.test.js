@@ -81,6 +81,28 @@ describe('update availability', () => {
   })
 })
 
+describe('version answers from other states', () => {
+  it('accepts the answer of a host that still runs 0.6.0', async () => {
+    const { store } = setup({ version: { ok: true, current: '0.6.0', latest: '0.7.0', outdated: true } })
+    await store.check()
+    expect(store.getSnapshot().info.notes).toEqual({ skill: null, plugin: [] })
+    expect(renderUpdateNotice({ jsx: (type, props) => ({ type, props }), snapshot: store.getSnapshot(), actions: {} })).not.toBeNull()
+  })
+
+  it('keeps an announced update when npm cannot be reached', async () => {
+    const { store } = setup({ version: [info(), { ...info(), latest: null, outdated: false, pendingRestart: null }] })
+    await store.check()
+    await store.check()
+    expect(store.getSnapshot()).toMatchObject({ status: 'available', visible: true, info: { latest: '0.7.0' } })
+  })
+
+  it('keeps asking for a restart when npm cannot be reached', async () => {
+    const { store } = setup({ version: { ...info(), latest: null, outdated: false, pendingRestart: '0.7.0' } })
+    await store.check()
+    expect(store.getSnapshot()).toMatchObject({ status: 'manual-restart', visible: true, info: { latest: '0.7.0' } })
+  })
+})
+
 describe('update flow', () => {
   it('asks before interrupting conversations', async () => {
     const { store, request } = setup({ version: info() })
