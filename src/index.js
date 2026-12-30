@@ -439,8 +439,8 @@ function applySupported(ctx) {
         }),
       )
 
-      // POST /api/dsh-cloudq/update — install dsh-cloudq@latest into the
-      // active profile. Only runs from the client badge click.
+      // POST /api/dsh-cloudq/update — install the newest release into the
+      // active profile. Only runs after the user confirms in the client.
       disposers.push(
         ctx.webServer.register({
           kind: 'exact',
@@ -448,8 +448,10 @@ function applySupported(ctx) {
           handler: async (request, response) => {
             try {
               assertSafeRequest(request, 'POST')
-              await runProfileUpdate(ctx)
-              sendJson(response, 200, { ok: true })
+              const { latest, outdated } = describeUpdate(await latestManifest(), PACKAGE_VERSION)
+              const version = outdated ? latest : null
+              await runProfileUpdate(ctx, version)
+              sendJson(response, 200, { ok: true, installed: version, canRestart: process.platform !== 'win32' })
             } catch (error) {
               sendError(response, error)
             }

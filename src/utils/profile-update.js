@@ -1,9 +1,11 @@
 /** Self-update through the running Harness's public, transactional package API. */
+import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { HttpError } from '../http.js'
 import { getDshCompatibility } from './dsh-compatibility.js'
+import { isReleaseVersion } from './version.js'
 
 export const UPDATE_TIMEOUT_MS = 120_000
 
@@ -20,8 +22,23 @@ export async function loadProfileOperations(profile) {
   }
 }
 
-/** Keep target-version preflight, write locking and rollback owned by DSH. */
-export async function runProfileUpdate(ctx, { loadOperations = loadProfileOperations } = {}) {
+async function installedVersion(profile) {
+  try {
+    return JSON.parse(await readFile(join(profile.dir, 'node_modules/dsh-cloudq/package.json'), 'utf8')).version
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Keep target-version preflight, write locking and rollback owned by DSH.
+ * The exact version matters: with `@latest`, pnpm silently installs an older
+ * release while the newest one is inside its minimumReleaseAge window.
+ */
+export async function runProfileUpdate(ctx, version, { loadOperations = loadProfileOperations } = {}) {
+  if (!isReleaseVersion(version)) {
+    throw new HttpError(409, 'update-not-available', '没有可安装的新版本。')
+  }
   const profile = typeof ctx.get === 'function' ? ctx.get('profileContext') : ctx.profileContext
   if (!profile || typeof profile.name !== 'string' || !profile.name
     || typeof profile.dir !== 'string' || !isAbsolute(profile.dir)
@@ -48,7 +65,7 @@ export async function runProfileUpdate(ctx, { loadOperations = loadProfileOperat
         installAnchor: profile.installAnchor,
         cwd: profile.cwd ?? profile.dir,
         home: profile.home,
-      }, ['add', 'dsh-cloudq@latest', '--registry=https://registry.npmjs.org/'], {
+      }, ['add', `dsh-cloudq@${version}`, '--registry=https://registry.npmjs.org/'], {
         ...(profile.packageManager ?? {}),
         execution: 'service',
         signal: controller.signal,
@@ -72,8 +89,14 @@ export async function runProfileUpdate(ctx, { loadOperations = loadProfileOperat
     if (Array.isArray(result?.incompatible) && result.incompatible.length > 0) {
       throw new HttpError(409, 'update-incompatible', 'DSH rejected the CloudQ update as incompatible. Check the DSH package-manager diagnostics before retrying.')
     }
+    if (result?.exitCode !== 0 && String(result?.output).includes('ERR_PNPM_NO_MATURE_MATCHING_VERSION')) {
+      throw new HttpError(409, 'update-too-new', '新版本刚发布，当前 pnpm 设置暂不允许安装，请稍后再试。')
+    }
     if (result?.exitCode !== 0) {
       throw new HttpError(502, 'update-failed', 'CloudQ update failed. Review the DSH package-manager diagnostics or use the DSH plugin CLI.')
+    }
+    if (await installedVersion(profile) !== version) {
+      throw new HttpError(502, 'update-not-applied', '新版本没有安装成功，当前版本不受影响，请稍后再试。')
     }
   } catch (error) {
     if (timedOut) throw timeoutError()

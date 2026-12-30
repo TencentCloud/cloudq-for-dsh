@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { createUpdateStore, renderUpdateNotice, updateStatusText } from '../../src/client/update-notice.js'
 
 const source = readFileSync(new URL('../../src/client/index.js', import.meta.url), 'utf8')
 
@@ -88,6 +89,7 @@ function loadClient() {
     currentSessionFromSnapshot, readCurrentSessionId, startCloudqSession, subscribeTurnCompletions,
     cloudqWorkspaceTarget, subscribeCloudqSubmission, beginCloudqHistorySync, syncCloudqStorage, reconcileCloudqSessionsFromHost,
     CloudQButton, CloudQBridge, CloudQSessionBadge, CloudQHeroFrame, compatibilityMessage,
+    CloudQUpdateNotice, installVersionBadge, setUpdates(value) { cloudqUpdates = value },
     installSidebarButton, findHeroRoot, markCloudqSession, unmarkCloudqSession, isCloudqSession,
     setContext(value) { cloudqCtx = value; lastMainSessionId = undefined },
     setFooter(value) { sidebarFooterHost = value },
@@ -99,6 +101,7 @@ function loadClient() {
     require(name) {
       if (name === 'react') return react
       if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }) }
+      if (name === './update-notice.js') return { createUpdateStore, renderUpdateNotice, updateStatusText }
       return {}
     },
   })
@@ -425,6 +428,44 @@ describe('durable history scan lifetime and local mutations', () => {
   })
 })
 
+describe('plugin update entry points', () => {
+  const info = { current: '0.6.0', latest: '0.7.0', outdated: true, notes: { skill: null, plugin: ['新增提示'] } }
+
+  async function withUpdate() {
+    const env = loadClient()
+    const store = createUpdateStore({ request: async () => info, window: env.window })
+    env.api.setUpdates(store)
+    await store.check()
+    return { env, store }
+  }
+
+  it('shows the notice only in CloudQ conversations', async () => {
+    const { env } = await withUpdate()
+    env.api.markCloudqSession('cloudq-session')
+    expect(env.render(env.api.CloudQUpdateNotice, { sessionId: 'other' })).toBeNull()
+    expect(env.render(env.api.CloudQUpdateNotice, { sessionId: 'cloudq-session' }).props['data-testid']).toBe('cloudq-update-notice')
+  })
+
+  it('keeps the sidebar badge in step with the same update flow', async () => {
+    const { env, store } = await withUpdate()
+    const button = new Element()
+    button.id = 'dsh-cloudq-sidebar-entry'
+    env.body.append(button)
+    const dispose = env.api.installVersionBadge()
+    const [badge] = button.children
+    const click = () => badge.events.get('click')({ preventDefault() {}, stopPropagation() {} })
+    expect(badge.children[0].textContent).toBe('当前版本 0.6.0，最新版本 0.7.0，点击更新')
+    click()
+    expect(store.getSnapshot().status).toBe('confirming')
+    expect(badge.children[0].textContent).toContain('再次点击确认')
+    store.cancel()
+    store.snooze()
+    expect(button.children).toEqual([badge])
+    dispose()
+    expect(button.children).toEqual([])
+  })
+})
+
 describe('client compatibility gate', () => {
   it('shows an upgrade notice on 0.1 without waiting for any version-specific service', async () => {
     const env = loadClient()
@@ -478,15 +519,16 @@ describe('client compatibility gate', () => {
     ['0.2.2-rc.5', true],
     ['0.2.3-alpha.3', true],
     ['0.3.0-rc.4', true],
+    ['0.4.0-rc.2', true],
   ])('registers settings cards on the version-appropriate slot for %s', async (version, hasSection) => {
     const env = loadClient()
     env.fetch.mockResolvedValue({ ok: true, json: async () => ({ supported: true, version }) })
     const entries = []
     const cleanup = []
-    const selectedEffects = /client context|input-bar|draft-event|settings card|plugin manager card|sidebar fallback seat|public session identity badge|public hero frame/
+    const selectedEffects = /client context|input-bar|draft-event|settings card|plugin manager card|sidebar fallback seat|public session identity badge|public hero frame|conversation update notice/
     const settingsSlot = hasSection ? 'settings.section' : 'settings.plugins.tab'
-    const declared = new Set(['conversation.input.left', settingsSlot, 'sidebar.footer.action', 'sidebar.session.row.leading'])
-    const hasFrame = /^0\.(2\.[23]|3)/.test(version)
+    const declared = new Set(['conversation.input.left', 'conversation.input.dock', settingsSlot, 'sidebar.footer.action', 'sidebar.session.row.leading'])
+    const hasFrame = /^0\.(2\.[23]|[34])/.test(version)
     if (hasFrame) declared.add('conversation.hero.frame')
     const child = {
       sessions: { list: observable({ byId: {} }) }, workspaces: {}, uiWorkspace: {},
@@ -509,6 +551,7 @@ describe('client compatibility gate', () => {
     expect(entries.some(entry => entry.options.name === (hasSection ? 'settings.plugins.tab' : 'settings.section'))).toBe(false)
     expect(entries.some(entry => entry.options.name === 'sidebar.session.row.leading')).toBe(true)
     expect(entries.some(entry => entry.options.name === 'conversation.hero.frame')).toBe(hasFrame)
+    expect(entries.filter(entry => entry.options.name === 'conversation.input.dock').map(entry => entry.options.id)).toEqual(['dsh-cloudq.update'])
     expect(env.body.children).toHaveLength(0)
     expect(() => dispose()).not.toThrow()
     expect(fiber.dispose).not.toHaveBeenCalled()

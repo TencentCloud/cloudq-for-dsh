@@ -6,6 +6,7 @@ let react_jsx_runtime = require('react/jsx-runtime')
 const { createWelcome } = require('./welcome.js')
 const { mountUsage } = require('./usage.js')
 const { mountArchitectureViewer } = require('./architecture-viewer.js')
+const { createUpdateStore, renderUpdateNotice, updateStatusText } = require('./update-notice.js')
 
 function __toESM(mod, isNodeMode, target) {
   target = mod != null ? __create(getProtoOf(mod)) : {}
@@ -446,6 +447,69 @@ linear-gradient(-30deg, transparent 49.5%, #2c2c31 49.5%, #2c2c31 50.5%, transpa
 .dsh-cloudq-version-badge:hover .dsh-cloudq-version-badge__tip,
 .dsh-cloudq-version-badge:focus .dsh-cloudq-version-badge__tip {
   display: block;
+}
+.dsh-cloudq-update {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-interactive-border, #cdd3da);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-card, #fff);
+  color: var(--dsw-alias-label-primary, #1d2129);
+  font-size: 13px;
+  line-height: 20px;
+}
+.dsh-cloudq-update__title,
+.dsh-cloudq-update__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dsh-cloudq-update__title span {
+  color: var(--dsw-alias-label-tertiary, #8b919c);
+  font-size: 12px;
+}
+.dsh-cloudq-update__group {
+  margin-top: 6px;
+}
+.dsh-cloudq-update__group strong {
+  font-weight: 500;
+}
+.dsh-cloudq-update ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--dsw-alias-label-secondary, #626a76);
+  list-style: disc;
+}
+.dsh-cloudq-update p {
+  margin: 8px 0 0;
+}
+.dsh-cloudq-update__actions {
+  margin-top: 10px;
+}
+.dsh-cloudq-update button {
+  padding: 4px 12px;
+  border: 1px solid var(--dsw-alias-interactive-border, #cdd3da);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.dsh-cloudq-update button:hover {
+  background: var(--dsw-alias-interactive-bg-hover, #eef1f5);
+}
+.dsh-cloudq-update button.is-primary {
+  border-color: transparent;
+  background: var(--dsw-alias-state-business-primary, #315efb);
+  color: #fff;
+}
+.dsh-cloudq-update a {
+  margin-left: auto;
+  color: var(--dsw-alias-state-business-primary, #315efb);
+  font-size: 12px;
 }
 /* Persisted CloudQ marker shown on rows whose session id is in the registry. */
 .dsh-cloudq-session-badge {
@@ -1038,16 +1102,16 @@ function installSidebarButton() {
 }
 
 // ------------------------------------------------------------------
-// Version check & one-click self update
+// Plugin updates: sidebar badge and conversation notice share one store
 // ------------------------------------------------------------------
 
-const API_VERSION = '/api/dsh-cloudq/version'
-const API_UPDATE = '/api/dsh-cloudq/update'
-const API_RESTART = '/api/dsh-cloudq/restart'
+let cloudqUpdates = null
 
-// Set when the registry reports a strictly newer version; drives the badge.
-let cloudqOutdatedInfo = null
-let cloudqSelfUpdateRunning = false
+function CloudQUpdateNotice(props) {
+  const snapshot = react.useSyncExternalStore(cloudqUpdates.subscribe, cloudqUpdates.getSnapshot)
+  if (!useCloudqSession(props.sessionId)) return null
+  return renderUpdateNotice({ jsx: react_jsx_runtime.jsx, snapshot, actions: cloudqUpdates })
+}
 
 function positionVersionTip(badge, tip) {
   const rect = badge.getBoundingClientRect()
@@ -1056,68 +1120,51 @@ function positionVersionTip(badge, tip) {
   tip.style.bottom = 'auto'
 }
 
-/** Append the "!" badge after the sidebar button label (retries while the
- *  button is not mounted yet). The button node is reused across sidebar
- *  re-mounts, so a child badge survives them. */
-function attachVersionBadge(attempt = 0) {
-  if (!cloudqOutdatedInfo) return
-  const button = document.getElementById('dsh-cloudq-sidebar-entry')
-  if (!button) {
-    if (attempt < 20) window.setTimeout(() => attachVersionBadge(attempt + 1), 500)
-    return
-  }
-  if (button.querySelector('.dsh-cloudq-version-badge')) return
+function createVersionBadge() {
   const badge = document.createElement('span')
   badge.className = 'dsh-cloudq-version-badge'
   badge.dataset.testid = 'cloudq-version-badge'
   badge.textContent = '!'
   badge.setAttribute('role', 'button')
-  badge.setAttribute('aria-label', `CloudQ 插件有新版本 ${cloudqOutdatedInfo.latest}，点击更新`)
   const tip = document.createElement('span')
   tip.className = 'dsh-cloudq-version-badge__tip'
-  tip.textContent = `当前版本 ${cloudqOutdatedInfo.current} 不是最新版本 ${cloudqOutdatedInfo.latest}，点击自动更新`
   badge.appendChild(tip)
   badge.addEventListener('mouseenter', () => positionVersionTip(badge, tip))
   badge.addEventListener('click', (event) => {
     event.preventDefault()
     event.stopPropagation()
-    void runCloudqSelfUpdate(badge, tip)
+    if (cloudqUpdates.getSnapshot().status === 'confirming') void cloudqUpdates.update()
+    else cloudqUpdates.askConfirm()
   })
-  button.appendChild(badge)
+  return { badge, tip }
 }
 
-/** Badge click flow: update → restart host → wait for it → reload page. */
-async function runCloudqSelfUpdate(badge, tip) {
-  if (cloudqSelfUpdateRunning) return
-  cloudqSelfUpdateRunning = true
-  badge.classList.add('is-busy')
-  tip.textContent = '正在更新到最新版本…'
-  try {
-    await cloudqRequest(API_UPDATE, { method: 'POST' }, 150000)
-  } catch (error) {
-    tip.textContent = `更新失败：${error.message}`
-    badge.classList.remove('is-busy')
-    cloudqSelfUpdateRunning = false
-    return
-  }
-  tip.textContent = '更新完成，正在重启 DSH 服务…'
-  try {
-    await cloudqRequest(API_RESTART, { method: 'POST' }, 5000)
-  } catch {
-    // The host exits right after answering; a dropped connection is expected.
-  }
-  const sleep = (ms) => new Promise((resolvePromise) => window.setTimeout(resolvePromise, ms))
-  const deadline = Date.now() + 60000
-  while (Date.now() < deadline) {
-    try {
-      await cloudqRequest(API_VERSION, undefined, 3000)
-      window.location.reload()
+/** Keep the "!" badge on the sidebar button in step with the update store. The
+ *  button node is reused across sidebar re-mounts, so the badge survives them. */
+function installVersionBadge() {
+  const { badge, tip } = createVersionBadge()
+  const sync = () => {
+    const snapshot = cloudqUpdates.getSnapshot()
+    if (snapshot.status === 'idle') {
+      badge.remove()
       return
-    } catch {
-      await sleep(1000)
     }
+    const hint = { available: '，点击更新', confirming: '再次点击确认。', failed: '，点击重试' }[snapshot.status] ?? ''
+    tip.textContent = `${updateStatusText(snapshot)}${hint}`
+    badge.setAttribute('aria-label', `CloudQ 插件更新：${tip.textContent}`)
+    badge.classList.toggle('is-busy', snapshot.status === 'updating' || snapshot.status === 'restarting')
+    const button = document.getElementById('dsh-cloudq-sidebar-entry')
+    if (button && badge.parentElement !== button) button.appendChild(badge)
   }
-  tip.textContent = '服务重启超时，请手动重启 DSH 后刷新页面。'
+  const stop = cloudqUpdates.subscribe(sync)
+  // The sidebar button mounts asynchronously, possibly after the first check.
+  const timer = window.setInterval(sync, 2000)
+  sync()
+  return () => {
+    stop()
+    window.clearInterval(timer)
+    badge.remove()
+  }
 }
 
 // The public row identity avoids duplicate-title guesses and React internals.
@@ -4465,22 +4512,13 @@ function installClient(ctx) {
     return subscribeTurnCompletions(list, isCloudqSession, scheduleArtifactSilentRefresh)
   }, 'dsh-cloudq: refresh artifacts on turn completion')
 
-  ctx.effect(() => {
-    // One version check per page load. The registry answer is cached
-    // host-side for ten minutes, so this costs a localhost round-trip in the
-    // common case; failures stay silent (no badge, no error).
-    let disposed = false
-    cloudqRequest(API_VERSION)
-      .then((data) => {
-        if (disposed || data?.outdated !== true || typeof data?.latest !== 'string') return
-        cloudqOutdatedInfo = { current: String(data.current ?? ''), latest: data.latest }
-        attachVersionBadge()
-      })
-      .catch(() => {})
-    return () => {
-      disposed = true
-    }
-  }, 'dsh-cloudq: version check')
+  cloudqUpdates = createUpdateStore({ request: cloudqRequest, window })
+  ctx.effect(() => cloudqUpdates.start(), 'dsh-cloudq: version check')
+  ctx.effect(installVersionBadge, 'dsh-cloudq: sidebar version badge')
+  ctx.effect(() => ctx.slots.inject('conversation.input.dock', () => ctx.slots.register(
+    { name: 'conversation.input.dock', id: 'dsh-cloudq.update', order: -100 },
+    CloudQUpdateNotice,
+  )), 'dsh-cloudq: conversation update notice')
 
   ctx.effect(installStyles, 'dsh-cloudq: styles')
   ctx.effect(
