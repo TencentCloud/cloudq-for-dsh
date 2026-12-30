@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
 const api = '/api/dsh-cloudq'
 const probePath = '/__cloudq_compat_probe__/state'
-// Published @deepseek-ai/dsh 0.2.x and 0.3.x versions verified from npm on 2026-12-24.
+// Published @deepseek-ai/dsh 0.2.x, 0.3.x and 0.4.x versions verified from npm on 2026-12-30.
 // This inventory is not a claim that every version has been runtime-tested.
 export const RELEASE_MATRIX = [
   '0.2.0-rc.1', '0.2.0-rc.2',
@@ -21,9 +21,12 @@ export const RELEASE_MATRIX = [
   '0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.1-rc.5',
   '0.2.2-alpha.2', '0.2.2-alpha.3',
   '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5',
-  '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3',
+  '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4',
   '0.3.0-alpha.1',
   '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5',
+  '0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-alpha.3',
+  '0.4.0-rc.1', '0.4.0-rc.2',
+  '0.4.1-alpha.1',
 ]
 
 // Published releases whose own defects fail this smoke with any CloudQ build.
@@ -46,8 +49,8 @@ export function parseOptions(args) {
   if (!options.runtimeRoot || !options.expectedVersion) {
     throw new Error('Usage: node scripts/check-dsh-compatibility.mjs --runtime-root <installed tree> --expected-version <exact DSH version> [--node <Node24 binary>] [--plugin-root <built/installed CloudQ package>] [--work-root <existing scratch parent>] [--timeout <milliseconds>]')
   }
-  if (!/^0\.[23]\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(options.expectedVersion)) {
-    throw new Error('Real-runtime smoke expects an exact supported 0.2.x or 0.3.x version, not a range or dist-tag')
+  if (!/^0\.[234]\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(options.expectedVersion)) {
+    throw new Error('Real-runtime smoke expects an exact supported 0.2.x, 0.3.x or 0.4.x version, not a range or dist-tag')
   }
   options.timeout = Number(options.timeout)
   if (!Number.isSafeInteger(options.timeout) || options.timeout < 1000 || options.timeout > 600000) {
@@ -308,7 +311,7 @@ async function runSmokeInternal(options, secrets) {
       return result.status === 200 && result.body.supported === true ? result.body : null
     })
     assert.equal(compatibility.version, options.expectedVersion, 'CloudQ incorrectly resolved its own devDependencies instead of the actual host')
-    assert.equal(compatibility.range, '0.2.x, 0.3.x')
+    assert.equal(compatibility.range, '0.2.x, 0.3.x, 0.4.x')
     const credential = await get(`${api}/credential`)
     assert.equal(credential.status, 200)
     assert.equal(credential.body.ok, true)

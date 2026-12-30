@@ -44,7 +44,7 @@ function context(version = '0.2.2-rc.5') {
 }
 
 describe('CloudQ Host lifecycle', () => {
-  it.each(['0.2.0-rc.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.3'])('registers without legacy settings on %s', (version) => {
+  it.each(['0.2.0-rc.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.3', '0.3.0-rc.5', '0.4.0-rc.2'])('registers without legacy settings on %s', (version) => {
     const { ctx, routes, disposers } = context(version)
     expect(() => apply(ctx)).not.toThrow()
     expect(inject).toEqual([])
@@ -64,13 +64,13 @@ describe('CloudQ Host lifecycle', () => {
     expect(routes.map(route => route.path)).toContain('/api/dsh-cloudq/credential')
   })
 
-  it.each(['0.1.1-rc.2', '0.4.0-alpha.1', 'not-a-version'])('only registers diagnostics for %s', (version) => {
+  it.each(['0.1.1-rc.2', '0.5.0-alpha.1', 'not-a-version'])('only registers diagnostics for %s', (version) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { ctx, routes } = context(version)
     apply(ctx)
     expect(ctx.skills.register).not.toHaveBeenCalled()
     expect(routes.map(route => route.path)).toEqual(['/api/dsh-cloudq/compatibility'])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DSH 0.2.x or 0.3.x'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DSH 0.2.x, 0.3.x or 0.4.x'))
   })
 
   it('reports an unsupported runtime even without the web service', () => {

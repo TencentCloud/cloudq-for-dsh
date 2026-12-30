@@ -4357,9 +4357,9 @@ function subscribeTurnCompletions(list, isCloudq, onComplete) {
 
 function compatibilityMessage(result) {
   if (result?.reason === 'upgrade-required' || /^0\.[01](?:\.|$)/.test(String(result?.version ?? ''))) {
-    return `CloudQ requires DSH 0.2.x or 0.3.x (including release candidates). Upgrade DSH ${result.version || ''} to 0.2.x or 0.3.x.`
+    return `CloudQ requires DSH 0.2.x, 0.3.x or 0.4.x (including release candidates). Upgrade DSH ${result.version || ''} to 0.2.x, 0.3.x or 0.4.x.`
   }
-  return `CloudQ supports DSH 0.2.x or 0.3.x (including release candidates). ${result?.reason || 'Compatibility could not be verified.'}`
+  return `CloudQ supports DSH 0.2.x, 0.3.x or 0.4.x (including release candidates). ${result?.reason || 'Compatibility could not be verified.'}`
 }
 
 function apply(ctx) {

@@ -434,7 +434,7 @@ describe('client compatibility gate', () => {
     env.api.apply(ctx)
     await settle()
     expect(ctx.inject).not.toHaveBeenCalled()
-    expect(env.body.children[0].textContent).toContain('Upgrade DSH 0.1.1-rc.2 to 0.2.x or 0.3.x')
+    expect(env.body.children[0].textContent).toContain('Upgrade DSH 0.1.1-rc.2 to 0.2.x, 0.3.x or 0.4.x')
     expect(env.body.children[0].attributes.role).toBe('status')
     dispose()
     expect(env.body.children).toHaveLength(0)

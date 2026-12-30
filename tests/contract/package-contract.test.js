@@ -29,7 +29,7 @@ describe('npm and DSH package contract', () => {
     expect(manifest.exports['./client'].default).toBe('./lib/client.js')
     expect(manifest.dsh.bundle.patch).toBe('./cordis.patch.yml')
     expect(manifest.dsh.client.platform).toBe('web')
-    expect(manifest.engines.dsh).toBe('>=0.2.0-0 <0.4.0-0')
+    expect(manifest.engines.dsh).toBe('>=0.2.0-0 <0.5.0-0')
     expect(manifest.dsh.client.inject).not.toContain('@deepseek-ai/dsh-client-runtime')
     expect(manifest.dsh.client.inject).not.toContain('@deepseek-ai/dsh-client-ui-slots')
     expect(manifest.dsh.client.inject).not.toContain('@deepseek-ai/dsh-client-ui-settings-plugins')
