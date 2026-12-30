@@ -1,12 +1,21 @@
+import { readFileSync } from 'node:fs'
+import yaml from 'js-yaml'
 import { describe, expect, it, vi } from 'vitest'
-import { assertDisposedRoutes, createAuthenticatedClient, createProcessLog, isolatedEnvironment, parseOptions,
-  readBootGraph, redactSecrets, RELEASE_MATRIX, safeError } from '../../scripts/check-dsh-compatibility.mjs'
+import { assertDisposedRoutes, createAuthenticatedClient, createProcessLog, isolatedEnvironment, KNOWN_BROKEN_RELEASES,
+  parseOptions, readBootGraph, redactSecrets, RELEASE_MATRIX, safeError } from '../../scripts/check-dsh-compatibility.mjs'
 
 describe('zero-install DSH compatibility runner', () => {
   it('keeps the verified 28-release inventory distinct from runtime test results', () => {
     expect(RELEASE_MATRIX).toHaveLength(28)
     expect(new Set(RELEASE_MATRIX).size).toBe(28)
     expect(RELEASE_MATRIX).toEqual(expect.arrayContaining(['0.2.0-rc.1', '0.2.1-alpha.1', '0.2.2-alpha.2', '0.2.3-alpha.3', '0.3.0-alpha.1', '0.3.0-rc.5']))
+  })
+
+  it('gates CI on every published release except those broken upstream', () => {
+    expect(Object.keys(KNOWN_BROKEN_RELEASES)).toEqual(['0.2.2-alpha.2', '0.2.3-alpha.1'])
+    const workflow = yaml.load(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'))
+    expect(workflow.jobs['dsh-compatibility'].strategy.matrix.dsh)
+      .toEqual(RELEASE_MATRIX.filter(version => !Object.hasOwn(KNOWN_BROKEN_RELEASES, version)))
   })
 
   it('requires a fixed installation and expected version', () => {

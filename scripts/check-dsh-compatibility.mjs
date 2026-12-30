@@ -26,6 +26,13 @@ export const RELEASE_MATRIX = [
   '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5',
 ]
 
+// Published releases whose own defects fail this smoke with any CloudQ build.
+// They stay in RELEASE_MATRIX but must not block CI or automated releases.
+export const KNOWN_BROKEN_RELEASES = Object.freeze({
+  '0.2.2-alpha.2': 'Host plugin toggling throws "entry.parent.tree.commit is not a function"',
+  '0.2.3-alpha.1': 'Host cannot start: cordis-plugin-loader does not export EntryValidationError',
+})
+
 export function parseOptions(args) {
   const options = { pluginRoot: projectRoot, workRoot: projectRoot, node: process.execPath, timeout: 90000 }
   const names = { '--runtime-root': 'runtimeRoot', '--expected-version': 'expectedVersion',
