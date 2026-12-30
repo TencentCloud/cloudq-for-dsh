@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 import Schema from '@deepseek-ai/schemastery'
 import { compatibilityMessage, getDshCompatibility, getProfileBaseUrl } from './utils/dsh-compatibility.js'
 import { runProfileUpdate } from './utils/profile-update.js'
+import { adaptSkillContent } from './utils/skill-content.js'
 import {
   HttpError,
   assertSafeRequest,
@@ -148,7 +149,7 @@ function rawSkillContent() {
  */
 function renderedSkillContent() {
   const baseDir = skillDirectory()
-  return rawSkillContent().replace(/\{baseDir\}/g, baseDir)
+  return adaptSkillContent(rawSkillContent()).replace(/\{baseDir\}/g, () => baseDir)
 }
 
 // ---------------------------------------------------------------------------

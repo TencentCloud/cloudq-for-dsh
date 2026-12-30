@@ -49,6 +49,10 @@ describe('CloudQ Host lifecycle', () => {
     expect(() => apply(ctx)).not.toThrow()
     expect(inject).toEqual([])
     expect(ctx.skills.register).toHaveBeenCalledOnce()
+    const { content } = ctx.skills.register.mock.calls[0][0]
+    expect(content).toContain('/skills/cloudq/scripts/check_env.py --skip-update')
+    expect(content).not.toContain('{baseDir}')
+    expect(content).not.toContain('SkillHub')
     expect(routes.map(route => route.path)).toEqual(expect.arrayContaining([
       '/api/dsh-cloudq/compatibility', '/api/dsh-cloudq/credential',
       '/api/dsh-cloudq/plugins/toggle', '/api/dsh-cloudq/architecture/list',
