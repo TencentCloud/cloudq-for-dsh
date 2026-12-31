@@ -64,17 +64,28 @@ describe('skill synchronisation workflow', () => {
     expect(sync.on.schedule).toEqual([{ cron: '17 * * * *' }])
     expect(sync.on).toHaveProperty('workflow_dispatch')
     expect(sync.on.push.branches).toEqual(['main'])
-    expect(sync.concurrency.group).toBe('sync-skill')
+    expect(sync.concurrency).toEqual({ group: 'sync-skill', queue: 'max' })
   })
 
   it('runs new skill code only without write access', () => {
     expect(sync.permissions).toEqual({ contents: 'read' })
-    expect(sync.jobs.verify.permissions).toBeUndefined()
-    expect(sync.jobs.verify.uses).toBe('./.github/workflows/ci.yml')
-    expect(sync.jobs.verify.with.ref).toBe('${{ needs.prepare.outputs.sha }}')
-    for (const name of ['prepare', 'finish']) {
-      expect(JSON.stringify(sync.jobs[name].steps)).not.toMatch(/pnpm|npm |unittest|skill-sync\/|outputs\.sha/)
+    expect(load('ci.yml').permissions).toEqual({ contents: 'read' })
+    const { prepare, verify, finish } = sync.jobs
+    expect(verify).toEqual({
+      needs: 'prepare', if: "needs.prepare.outputs.state == 'candidate'", uses: './.github/workflows/ci.yml', with: { ref: '${{ needs.prepare.outputs.sha }}' },
+    })
+    // Exact lists: any further command in a job with write access needs a deliberate decision.
+    const commands = job => job.steps.filter(step => step.run).map(step => step.run)
+    const actions = job => job.steps.filter(step => step.uses).map(step => step.uses.split('@')[0])
+    expect(commands(prepare)).toEqual(['node scripts/sync-flow.mjs prepare'])
+    expect(commands(finish)).toEqual(['node scripts/sync-flow.mjs finish'])
+    for (const job of [prepare, finish]) {
+      expect(actions(job)).toEqual(['actions/checkout', 'actions/setup-node'])
+      expect(job.steps[0].with.ref).toBe('main')
     }
+    expect(prepare.permissions).toEqual({ contents: 'write', issues: 'read' })
+    expect(finish.permissions).toEqual({ actions: 'write', contents: 'write', issues: 'write', 'pull-requests': 'write' })
+    expect(finish.if).toBe('always()')
   })
 
   it('tests exactly the prepared commit in every CI job', () => {

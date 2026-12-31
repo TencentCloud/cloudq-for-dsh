@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { compareVersions, isReleaseVersion } from '../src/utils/version.js'
 import { readSkillVersion } from './release-notes.mjs'
-import { decideUpdate, mergeSkill, newCapabilities, sameContent, selectFiles, setVersion, summarizeNotes } from './skill-sync.mjs'
+import { decideUpdate, listItems, mergeSkill, newCapabilities, plainText, sameContent, selectFiles, setVersion, summarizeNotes } from './skill-sync.mjs'
 
 const CLAWHUB = 'https://clawhub.ai/api/v1'
 const SKILLHUB = 'https://api.skillhub.cn/api/v1'
@@ -39,9 +39,12 @@ export function unpack(archive) {
   }))
 }
 
+// Answers that mean "not offered (to you) any more" rather than a temporary outage.
+const WITHDRAWN = new Set([401, 403, 404, 410, 451])
+
 async function get(fetchImpl, url, init) {
   const response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(60_000) })
-  if (!response.ok) throw new Error(`${new URL(url).hostname} 返回 HTTP ${response.status}`)
+  if (!response.ok) throw Object.assign(new Error(`${new URL(url).hostname} 返回 HTTP ${response.status}`), { status: response.status })
   return response
 }
 
@@ -75,16 +78,18 @@ async function readSkillhub(fetchImpl) {
 }
 
 export async function readStores(fetchImpl) {
+  const withdrawn = []
   const attempt = async (name, read) => {
     try {
       return await read(fetchImpl)
     } catch (error) {
-      console.log(`${name} 暂时不可用：${error.message}`)
+      console.log(`${name} 不可用：${error.message}`)
+      if (WITHDRAWN.has(error.status)) withdrawn.push(name)
       return null
     }
   }
-  const [clawhub, skillhub] = await Promise.all([attempt('ClawHub', readClawhub), attempt('SkillHub', readSkillhub)])
-  return { clawhub, skillhub }
+  const [clawhub, skillhub] = await Promise.all([attempt('clawhub', readClawhub), attempt('skillhub', readSkillhub)])
+  return { clawhub, skillhub, withdrawn }
 }
 
 async function download(fetchImpl, store, version) {
@@ -125,8 +130,8 @@ async function writeSkill({ root, before, files, change }) {
 
 export async function syncSkill({ root, fetchImpl, now }) {
   const from = await readSkillVersion(root)
-  const sources = await readStores(fetchImpl)
-  const decision = decideUpdate({ bundled: from, sources, now })
+  const { withdrawn, ...sources } = await readStores(fetchImpl)
+  const decision = decideUpdate({ bundled: from, sources, withdrawn, now })
   if (decision.status !== 'update') return { ...decision, from, conflicts: [] }
 
   const { version, stores } = decision
@@ -137,9 +142,9 @@ export async function syncSkill({ root, fetchImpl, now }) {
 
   const reasons = [...decision.reasons]
   if (packages.some(item => !sameContent(item.files, upstream))) reasons.push('两个商店的同一版本内容不同')
-  if (unknown.length > 0) reasons.push(`包含未识别的文件：${unknown.join('、')}`)
+  if (unknown.length > 0) reasons.push(`包含未识别的文件：${listItems(unknown.map(plainText))}`)
   const capabilities = newCapabilities(base, upstream)
-  if (capabilities.length > 0) reasons.push(`新增能力：${capabilities.join('、')}`)
+  if (capabilities.length > 0) reasons.push(`新增能力：${listItems(capabilities)}`)
 
   const relabel = files => ({ ...files, 'SKILL.md': setVersion(files['SKILL.md'], version) })
   const local = await readLocal(join(root, 'skills/cloudq'))

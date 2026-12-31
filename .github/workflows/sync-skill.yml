@@ -17,6 +17,7 @@ permissions:
 
 concurrency:
   group: sync-skill
+  queue: max
 
 jobs:
   # Downloads and merges files; must never execute them.

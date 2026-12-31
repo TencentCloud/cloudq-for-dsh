@@ -11,7 +11,7 @@ afterEach(() => { for (const path of directories.splice(0)) rmSync(path, { recur
 
 const now = Date.parse('2026-12-31T00:00:00Z')
 const day = 24 * 60 * 60 * 1000
-const skill = (version, body = '正文\n') => `---\nname: CloudQ\nversion: ${version}\n---\n${body}`
+const skill = (version, body = '正文\n') => `---\nname: CloudQ\nversion: ${version}\nmetadata: {"openclaw": {}}\n---\n${body}`
 
 function zip(files) {
   const path = join(temporary(), 'a.zip')
@@ -20,7 +20,7 @@ function zip(files) {
 }
 
 /** Both stores, backed by { version: files }. */
-function stores({ clawhub, skillhub, scan = 'benign', handle = '1ncludesteven' }) {
+function stores({ clawhub, skillhub, scan = 'benign', handle = '1ncludesteven', verdict = 'suspicious', namespace = '@tencent-adm/cloudq', publisher = {}, blocked = null }) {
   const newest = versions => Object.keys(versions).at(-1)
   const list = versions => Object.keys(versions).toReversed().map(version => ({
     version, createdAt: now - 2 * day, changelog: `- **功能${version}** — 说明`, securityReports: { keen: { status: scan }, sanbu: { status: 'benign' } },
@@ -28,16 +28,17 @@ function stores({ clawhub, skillhub, scan = 'benign', handle = '1ncludesteven' }
   return async (url) => {
     const { hostname, pathname, searchParams } = new URL(url)
     const versions = hostname === 'clawhub.ai' ? clawhub : skillhub
+    if (hostname === blocked) return new Response('', { status: 403 })
     if (!versions) throw new Error('offline')
     if (pathname.endsWith('/download')) {
       const files = versions[searchParams.get('version')]
       return files ? new Response(zip(files)) : new Response('', { status: 404 })
     }
     if (pathname.endsWith('/versions')) return Response.json(hostname === 'clawhub.ai' ? { items: list(versions) } : { versions: list(versions) })
-    if (pathname.endsWith('/security-verdicts')) return Response.json({ items: [{ version: newest(versions), security: { status: 'suspicious' } }] })
+    if (pathname.endsWith('/security-verdicts')) return Response.json({ items: [{ version: newest(versions), security: { status: verdict } }] })
     return Response.json(hostname === 'clawhub.ai'
       ? { owner: { handle }, latestVersion: { version: newest(versions) } }
-      : { namespace: { canonicalName: '@tencent-adm/cloudq' }, publisher: { orgId: 'org-bv6b8qcb', verified: true } })
+      : { namespace: { canonicalName: namespace }, publisher: { orgId: 'org-bv6b8qcb', verified: true, ...publisher } })
   }
 }
 
@@ -66,6 +67,20 @@ describe('store clients', () => {
     const result = await readStores(stores({ clawhub: { '1.1.0': next }, handle: 'someone-else' }))
     expect(result.skillhub).toBeNull()
     expect(result.clawhub.trusted).toBe(false)
+  })
+
+  it.each([['clean', 'safe'], ['suspicious', 'suspicious'], ['malicious', 'malicious'], ['something-new', 'pending'], [undefined, 'pending']])('maps the ClawHub status %s', async (verdict, expected) => {
+    const answer = stores({ clawhub: { '1.1.0': next }, verdict: verdict ?? null })
+    expect((await readStores(answer)).clawhub.scan).toBe(expected)
+  })
+
+  it.each([[{ namespace: '@other/cloudq' }], [{ publisher: { orgId: 'other' } }], [{ publisher: { verified: false } }]])('distrusts SkillHub for %j', async (change) => {
+    expect((await readStores(stores({ skillhub: { '1.1.0': next }, ...change }))).skillhub.trusted).toBe(false)
+  })
+
+  it('tells a removed skill from an outage', async () => {
+    expect((await readStores(stores({ skillhub: { '1.1.0': next }, blocked: 'clawhub.ai' }))).withdrawn).toEqual(['clawhub'])
+    expect((await readStores(stores({ skillhub: { '1.1.0': next } }))).withdrawn).toEqual([])
   })
 
   it.each([['queued', 'pending'], ['suspicious', 'suspicious'], ['malicious', 'suspicious']])('maps the SkillHub status %s', async (scan, expected) => {
