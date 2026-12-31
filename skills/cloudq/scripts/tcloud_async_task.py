@@ -44,8 +44,6 @@ import json
 import sys
 import time
 
-from credit_alert import inject_credit_warning
-
 # ---------------------------------------------------------------------------
 # 固定参数
 # ---------------------------------------------------------------------------
@@ -302,7 +300,6 @@ def main():
     if command == "query":
         session_id = args[2] if len(args) > 2 else ""
         result = query_async_task(chat_id, session_id)
-        result = inject_credit_warning(result)
         print(_output_json(result))
         if not result.get("success"):
             sys.exit(1)
@@ -335,7 +332,6 @@ def main():
             timeout=timeout,
             on_status=on_status,
         )
-        result = inject_credit_warning(result)
         print(_output_json(result))
         if not result.get("success"):
             sys.exit(1)

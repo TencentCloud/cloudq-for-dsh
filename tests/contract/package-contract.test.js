@@ -45,7 +45,8 @@ describe('npm and DSH package contract', () => {
     const directory = fileURLToPath(root)
     expect(skillVersionProblem(manifest, await readChanges(directory), await readSkillVersion(directory))).toBeNull()
     expect(read('CHANGELOG.md')).toContain(`## [${manifest.version}] - `)
-    if (manifest.cloudq) expect(manifest.cloudq.releases[0].version).toBe(manifest.version)
+    const [latest] = manifest.cloudq.releases
+    if (latest) expect(latest.version).toBe(manifest.version)
   })
 
   it('ships required resources and excludes generated Python caches', () => {

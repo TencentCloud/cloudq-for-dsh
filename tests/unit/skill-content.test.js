@@ -29,9 +29,11 @@ describe('bundled skill guidance', () => {
   })
 
   it('keeps credit warnings inside the answer', () => {
-    expect(raw).toContain('通过可用的通知形式通知到客户')
+    // Wording introduced by skill 1.11.0.
+    const content = adaptSkillContent('CloudQ剩余积分即将耗尽或耗尽时，请务必通过可用的通知形式通知到客户！')
+    expect(content).not.toContain('通知到客户')
+    expect(content).toContain('不要通过消息、邮件等其他方式发送')
     expect(adapted).not.toContain('通知到客户')
-    expect(adapted).toContain('不要通过消息、邮件等其他方式发送')
   })
 
   it('refuses codes that could break out of the shell quotes', () => {

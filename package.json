@@ -112,5 +112,9 @@
         "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }
+  },
+  "cloudq": {
+    "skillVersion": "1.9.0",
+    "releases": []
   }
 }
