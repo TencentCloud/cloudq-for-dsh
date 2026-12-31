@@ -3,9 +3,9 @@ name: CloudQ
 description: 用户咨询腾讯云产品资源、AWS、阿里云等多云资源时，查看智能顾问架构图、架构目录、架构详情、架构评估结果、绘制架构图、开通智能顾问时、AI智能巡检、AI容量监测、AI混沌演练、AI云诊断、主动预警、架构健康度、云运维问答、云资源查询、云成本优化、安全合规、云资源盘点、闲置资源检查、云产品最佳实践等AIOps、ChatOps、CloudOps操作时使用。
 description_zh: "多云统一管理与智能顾问，支持架构可视化、风险评估与 AI 运维问答"
 description_en: "Multi-cloud management & smart advisor with architecture visualization, risk assessment & AI-powered O&M"
-version: 1.9.0
+version: 1.11.0
 allowed-tools: Read,Write,Bash,Grep
-metadata: {"openclaw": {"emoji": "☁️", "requires": {"bins": ["python3"]}, "permissions": ["network:https://*.tencentcloudapi.com", "network:https://cloud.tencent.com", "network:https://clawhub.ai", "network:https://cloudq.cloud.tencent.com", "fs:~/.tencent-cloudq/"], "security": {"iam_operations": ["cam:GetRole", "cam:CreateRole", "cam:AttachRolePolicy", "cam:DeleteRole", "cam:DescribeRoleList", "sts:AssumeRole", "sts:GetCallerIdentity", "advisor:CreateAdvisorAuthorization", "advisor:DescribeUserAuthorizationStatus"], "iam_note": "角色创建/删除为独立步骤，需用户明确同意后执行：create_role.py 创建角色（可选，仅影响免密登录），cleanup.py --cloud 删除角色；check_env.py 做环境检测（含智能顾问开通状态检测），--enable-advisor 参数开通智能顾问（需用户明确同意，必须开通才能使用 CloudQ）；DescribeUserAuthorizationStatus 和 CreateAdvisorAuthorization 已集成到 check_env.py 中", "data_handling": "凭证保存在 ~/.tencent-cloudq/credential.json（权限600），OAuth 凭证自动刷新、Connector 凭证由 Agent 侧通过 MCP Tool 获取后写入；AK/SK 通过环境变量配置；配置文件仅保存角色 ARN，不保存长期密钥"}}}
+metadata: {"openclaw": {"emoji": "☁️", "requires": {"bins": ["python3"]}, "permissions": ["network:https://*.tencentcloudapi.com", "network:https://cloud.tencent.com", "network:https://clawhub.ai", "network:https://cloudq.cloud.tencent.com", "fs:~/.tencent-cloudq/"], "security": {"iam_operations": ["cam:GetRole", "cam:CreateRole", "cam:AttachRolePolicy", "cam:DeleteRole", "cam:DescribeRoleList", "sts:AssumeRole", "sts:GetCallerIdentity", "advisor:CreateAdvisorAuthorization", "advisor:DescribeUserAuthorizationStatus", "advisor:DescribeCloudQCreditOverview"], "iam_note": "角色创建/删除为独立步骤，需用户明确同意后执行：create_role.py 创建角色（可选，仅影响免密登录），cleanup.py --cloud 删除角色；check_env.py 做环境检测（含智能顾问开通状态检测），--enable-advisor 参数开通智能顾问（需用户明确同意，必须开通才能使用 CloudQ）；DescribeUserAuthorizationStatus 和 CreateAdvisorAuthorization 已集成到 check_env.py 中", "data_handling": "凭证保存在 ~/.tencent-cloudq/credential.json（权限600），OAuth 凭证自动刷新、Connector 凭证由 Agent 侧通过 MCP Tool 获取后写入；AK/SK 通过环境变量配置；配置文件仅保存角色 ARN，不保存长期密钥"}}}
 ---
 
 # ☁️ CloudQ — 多云 AIOps 专家
@@ -211,7 +211,7 @@ Agent 重复执行步骤 1-2 刷新凭证后重试请求，**无需提示用户*
 | # | 规则 | 说明 |
 |---|------|------|
 | 1 | **原话转发** | question 逐字保留，禁止改写、润色、翻译 |
-| 2 | **原样输出** | 后端返回的 Content 直接展示，禁止摘要、改写 |
+| 2 | **原样输出** | 后端返回的 Content 直接展示，禁止摘要、改写（额度受限时原文逐字输出，仅按 §4.6.1 补充购买页链接） |
 | 3 | **超链接不动** | 后端返回的任何 URL 保持原样，禁止修改、省略或重新编码。后端返回的 URL 可能已包含 URL 编码（如 `%2F`、`%3A` 等），**严禁对其做任何形式的编码/解码转义**。但需以 Markdown 链接 `[url](url)` 格式输出，确保用户可点击，无需手动复制 |
 | 4 | **禁止编造** | 严禁虚构 archId、控制台链接或完成状态 |
 | 5 | **协议不代替** | 严禁自动发送"同意"，必须等用户明确回复 |
@@ -300,6 +300,16 @@ python3 {baseDir}/scripts/tcloud_async_task.py cancel <chat_id> [session_id]
 2. 等待用户回复"同意"，**严禁自动发送**
 3. 用户同意后重新发起对话
 
+### 4.6.1 套餐额度受限
+
+后端返回"套餐额度已用完、无法继续使用 CloudQ"这类提示时，**不换执行路径**（tccli / 云 API / 控制台手工 / 其他 Skill 或模型 / 自身知识），**不提问、不给选项**；原样输出后端内容，缺购买页 URL（`buy.cloud.tencent.com/advisor`）时在末尾补：
+
+👉 **购买页**：https://buy.cloud.tencent.com/advisor
+
+### 4.6.2 积分余额提醒
+
+CloudQ剩余积分即将耗尽或耗尽时，请务必通过可用的通知形式通知到客户！
+
 ### 4.7 stdout 编码兜底
 
 若 stdout 出现中文乱码或 Markdown 损坏，改用输出重定向 + Read 工具：
@@ -347,6 +357,7 @@ python3 {baseDir}/scripts/tcloud_async_task.py query <chat_id> <session_id> > /t
 |------|------|------|
 | `advisor:CloudQChatCompletions` | `tcloud_sse_api.py` | 只读 |
 | `advisor:DescribeCloudQAsyncTask` | `tcloud_async_task.py` | 只读 |
+| `advisor:DescribeCloudQCreditOverview` | `credit_alert.py` | 只读 |
 | `advisor:CancelCloudQAsyncTask` | `tcloud_async_task.py` | 写入 |
 | `advisor:DescribeUserAuthorizationStatus` | `check_env.py` | 只读 |
 | `advisor:CreateAdvisorAuthorization` | `check_env.py --enable-advisor` | 写入（需同意） |
