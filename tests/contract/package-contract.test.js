@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import yaml from 'js-yaml'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { readChanges, readSkillVersion, skillVersionProblem } from '../../scripts/release-notes.mjs'
 
 const root = new URL('../../', import.meta.url)
 const read = path => readFileSync(new URL(path, root), 'utf8')
@@ -9,7 +11,7 @@ const manifest = JSON.parse(read('package.json'))
 describe('npm and DSH package contract', () => {
   it('declares the public package, repository, runtime files, and official registry', () => {
     expect(manifest.name).toBe('dsh-cloudq')
-    expect(manifest.version).toBe('0.6.0')
+    expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/)
     expect(manifest.repository.url).toBe('git+https://github.com/TencentCloud/cloudq-for-dsh.git')
     expect(manifest.homepage).toBe('https://github.com/TencentCloud/cloudq-for-dsh#readme')
     expect(manifest.bugs.url).toBe('https://github.com/TencentCloud/cloudq-for-dsh/issues')
@@ -29,7 +31,7 @@ describe('npm and DSH package contract', () => {
     expect(manifest.exports['./client'].default).toBe('./lib/client.js')
     expect(manifest.dsh.bundle.patch).toBe('./cordis.patch.yml')
     expect(manifest.dsh.client.platform).toBe('web')
-    expect(manifest.engines.dsh).toBe('>=0.2.0-0 <0.4.0-0')
+    expect(manifest.engines.dsh).toBe('>=0.2.0-0 <0.5.0-0')
     expect(manifest.dsh.client.inject).not.toContain('@deepseek-ai/dsh-client-runtime')
     expect(manifest.dsh.client.inject).not.toContain('@deepseek-ai/dsh-client-ui-slots')
     expect(manifest.dsh.client.inject).not.toContain('@deepseek-ai/dsh-client-ui-settings-plugins')
@@ -37,6 +39,14 @@ describe('npm and DSH package contract', () => {
     expect(manifest.devDependencies['@deepseek-ai/dsh-client-runtime']).toBeUndefined()
     const patch = yaml.load(read('cordis.patch.yml'))
     expect(patch).toEqual([{ insert: [{ id: 'ui-dsh-cloudq', name: 'dsh-cloudq' }] }])
+  })
+
+  it('describes the current version and the bundled skill version', async () => {
+    const directory = fileURLToPath(root)
+    expect(skillVersionProblem(manifest, await readChanges(directory), await readSkillVersion(directory))).toBeNull()
+    expect(read('CHANGELOG.md')).toContain(`## [${manifest.version}] - `)
+    const [latest] = manifest.cloudq.releases
+    if (latest) expect(latest.version).toBe(manifest.version)
   })
 
   it('ships required resources and excludes generated Python caches', () => {

@@ -44,17 +44,42 @@ function context(version = '0.2.2-rc.5') {
 }
 
 describe('CloudQ Host lifecycle', () => {
-  it.each(['0.2.0-rc.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.3'])('registers without legacy settings on %s', (version) => {
+  it.each(['0.2.0-rc.1', '0.2.1-rc.5', '0.2.2-rc.5', '0.2.3-alpha.3', '0.3.0-rc.5', '0.4.0-rc.2'])('registers without legacy settings on %s', (version) => {
     const { ctx, routes, disposers } = context(version)
     expect(() => apply(ctx)).not.toThrow()
     expect(inject).toEqual([])
     expect(ctx.skills.register).toHaveBeenCalledOnce()
+    const { content } = ctx.skills.register.mock.calls[0][0]
+    expect(content).toContain('/skills/cloudq/scripts/check_env.py --skip-update')
+    expect(content).not.toContain('{baseDir}')
+    expect(content).not.toContain('SkillHub')
     expect(routes.map(route => route.path)).toEqual(expect.arrayContaining([
       '/api/dsh-cloudq/compatibility', '/api/dsh-cloudq/credential',
       '/api/dsh-cloudq/plugins/toggle', '/api/dsh-cloudq/architecture/list',
     ]))
     for (const dispose of disposers.reverse()) dispose()
     for (const result of ctx.webServer.register.mock.results) expect(result.value).toHaveBeenCalledOnce()
+  })
+
+  it('refuses requests that the DSH connection fence rejects on hosts without route authorization', async () => {
+    const { ctx, routes } = context('0.2.2-rc.5')
+    let rejection = 403
+    ctx.connection = { requestRejection: vi.fn(() => rejection) }
+    apply(ctx)
+    const request = { method: 'GET', headers: { host: 'evil.example:3080', origin: 'http://evil.example:3080' }, socket: { remoteAddress: '127.0.0.1' } }
+    const call = async (route) => {
+      const response = { setHeader() {}, end(body) { this.body = JSON.parse(body) } }
+      await route.handler(request, response)
+      return response
+    }
+    for (const route of routes) {
+      expect(await call(route), route.path).toMatchObject({ statusCode: 403, body: { ok: false, error: { code: 'forbidden-origin' } } })
+    }
+    rejection = 401
+    expect(await call(routes[0])).toMatchObject({ statusCode: 401, body: { error: { code: 'unauthenticated' } } })
+    rejection = undefined
+    expect(await call(routes.find(route => route.path.endsWith('/compatibility')))).toMatchObject({ statusCode: 200 })
+    expect(ctx.connection.requestRejection).toHaveBeenLastCalledWith(request)
   })
 
   it('keeps HTTP features when skills and sessionQuery are unavailable', () => {
@@ -64,13 +89,13 @@ describe('CloudQ Host lifecycle', () => {
     expect(routes.map(route => route.path)).toContain('/api/dsh-cloudq/credential')
   })
 
-  it.each(['0.1.1-rc.2', '0.4.0-alpha.1', 'not-a-version'])('only registers diagnostics for %s', (version) => {
+  it.each(['0.1.1-rc.2', '0.5.0-alpha.1', 'not-a-version'])('only registers diagnostics for %s', (version) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { ctx, routes } = context(version)
     apply(ctx)
     expect(ctx.skills.register).not.toHaveBeenCalled()
     expect(routes.map(route => route.path)).toEqual(['/api/dsh-cloudq/compatibility'])
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DSH 0.2.x or 0.3.x'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DSH 0.2.x, 0.3.x or 0.4.x'))
   })
 
   it('reports an unsupported runtime even without the web service', () => {

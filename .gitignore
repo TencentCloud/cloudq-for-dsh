@@ -30,3 +30,4 @@ credential.json
 *.tmp
 *.swp
 .DS_Store
+/packages/

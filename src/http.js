@@ -62,6 +62,18 @@ export function assertSafeRequest(request, expectedMethod) {
   }
 }
 
+/**
+ * Hosts up to DSH 0.2.2 expose Connection's Host, Origin and login checks but
+ * do not apply them to plugin routes, leaving those open to DNS rebinding.
+ * Later hosts enforce the same policy before a route handler runs.
+ */
+export function assertHostAdmission(ctx, request) {
+  const connection = typeof ctx.get === 'function' ? ctx.get('connection') : ctx.connection
+  const rejection = connection?.requestRejection?.(request)
+  if (rejection === 401) throw new HttpError(401, 'unauthenticated', 'Sign in to the local DSH page first.')
+  if (rejection !== undefined) throw new HttpError(403, 'forbidden-origin', 'Cross-site requests are not allowed.')
+}
+
 /** Send a JSON response with security and caching headers. */
 export function sendJson(response, statusCode, body) {
   response.statusCode = statusCode

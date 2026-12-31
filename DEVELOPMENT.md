@@ -134,9 +134,9 @@ pnpm run lint && pnpm run typecheck && pnpm run test:all && pnpm run build && pn
 
 ### DSH 版本兼容维护
 
-从插件 `0.6.0` 起，DSH 支持范围为 `0.2.x` 与 `0.3.x`，包括 RC / alpha 版本；低于 `0.2` 的环境需升级，不支持 `0.1.x`、`0.4.x` 或更高版本。DSH `0.1.x` 用户应先升级宿主再升级插件；如暂不升级 DSH，可暂留插件 `0.5.0`，但该组合不纳入本次维护。版本门槛与能力检测是不同层面的约束：符合 `0.2.x` / `0.3.x` 不代表可跳过必需服务、插槽和模块契约检查。
+从插件 `0.7.0` 起，DSH 支持范围为 `0.2.x`、`0.3.x` 与 `0.4.x`，包括 RC / alpha 版本；低于 `0.2` 的环境需升级，不支持 `0.1.x`、`0.5.x` 或更高版本。DSH `0.1.x` 用户应先升级宿主再升级插件；如暂不升级 DSH，可暂留插件 `0.5.0`，但该组合不纳入本次维护。版本门槛与能力检测是不同层面的约束：符合版本范围不代表可跳过必需服务、插槽和模块契约检查。
 
-以下是 2026-12-24 从 [npm 官方元数据](https://registry.npmjs.org/%40deepseek-ai%2Fdsh)及[上游官方标签](https://github.com/deepseek-ai/deepseek-harness/tags)核实的发布基线，共 28 个预发布版（17 个 RC、11 个 alpha），没有不带预发布后缀的 `0.2.0` / `0.2.1` / `0.2.2` 正式版，也没有已发布的 `0.2.2-alpha.1`。
+以下是 2026-12-30 从 [npm 官方元数据](https://registry.npmjs.org/%40deepseek-ai%2Fdsh)及[上游官方标签](https://github.com/deepseek-ai/deepseek-harness/tags)核实的发布基线，共 35 个预发布版（19 个 RC、16 个 alpha），没有不带预发布后缀的 `0.2.0` / `0.2.1` / `0.2.2` 正式版，也没有已发布的 `0.2.2-alpha.1`。
 
 | 已发布版本组 | Node.js 要求 | 验收关注点 |
 | --- | --- | --- |
@@ -145,8 +145,13 @@ pnpm run lint && pnpm run typecheck && pnpm run test:all && pnpm run build && pn
 | `0.2.1-rc.1` 至 `0.2.1-rc.5` | `^22.19.0 || >=24.0.0` | 空白会话复用与原生新会话切换 |
 | `0.2.2-alpha.2`、`0.2.2-alpha.3`，`0.2.2-rc.1` 至 `0.2.2-rc.5` | `>=24.9.0` | Node.js 门槛变化、Loader / 插槽契约 |
 | `0.2.3-alpha.1` | `>=24.9.0` | alpha 分支独立回归 |
-| `0.2.3-alpha.2`、`0.2.3-alpha.3` | `^24.22.3 || >=26.13.1` | 更高运行时要求、工作区切换与草稿迁移 |
+| `0.2.3-alpha.2` 至 `0.2.3-alpha.4` | `^24.22.3 || >=26.13.1` | 更高运行时要求、工作区切换与草稿迁移 |
 | `0.3.0-alpha.1`、`0.3.0-rc.1` 至 `0.3.0-rc.5` | `^24.22.3 || >=26.13.1` | settings.section 插槽迁移、官方版本 API |
+| `0.4.0-alpha.1` 至 `0.4.0-alpha.3`、`0.4.0-rc.1`、`0.4.0-rc.2`、`0.4.1-alpha.1` | `^24.22.3 || >=26.13.1` | 工作区环境模型变化 |
+
+`0.2.2-alpha.2` 与 `0.2.3-alpha.1` 因上游自身缺陷无法通过真实宿主检查，列在 `KNOWN_BROKEN_RELEASES` 中；原因见 `scripts/check-dsh-compatibility.mjs`。
+
+CI 只测每个小版本（如 `0.2.2`、`0.4.0`）中最新的一个可用版本，`tests/compatibility` 会检查矩阵是否符合这条规则。DSH 发布新版本后，更新 `RELEASE_MATRIX` 和 `ci.yml`；怀疑某个旧版本有问题时，用下文的命令单独验证。
 
 Node.js 要求逐个核实各官方标签的根 `package.json`；`0.2.0` / `0.2.1` 的 npm CLI 元数据未声明 `engines.node`，不能据此推断没有运行时要求。可对照[最早版本源码](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.0-rc.1/package.json)、[当前 latest 源码](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/package.json)与[当前 alpha 源码](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.3-alpha.3/package.json)。本次核实时 npm `latest` / `next` 为 `0.2.2-rc.5`，`alpha` 为 `0.2.3-alpha.3`；以后维护时重新查询，不能把移动标签当作固定验收版本。
 
@@ -154,14 +159,16 @@ Node.js 要求逐个核实各官方标签的根 `package.json`；`0.2.0` / `0.2.
 
 本次兼容修正的最终回归记录为 151 个 JS 测试、5 个 Python 测试通过。最终候选安装包在 DSH `0.2.2-rc.5` 中通过真实 Web 认证、本机兼容 / 凭证接口、Skill 注册及停用 / 恢复生命周期验证，并获得用户最新版功能验收通过的反馈。自动验证未对真实收费腾讯云 API 进行业务验收，不能将本机接口和生命周期通过扩大为云端计费 / 功能验收；也不能将 latest 的最终包检查扩大为其余版本均已用最终包重验。
 
+2026-12-30 使用 Node.js `24.22.3` 对除上述两个缺陷版本外的全部 33 个已发布版本运行真实宿主检查，均通过；该检查不含浏览器界面。更新提示条另在 `0.4.0-rc.2` 的浏览器界面中验证，一键更新在 `0.3.0-rc.5` 中从 npm 完整执行过一次。
+
 这些记录不代表每个功能均在每版完成系统性 E2E，也不替代随后修改版本号、代码或安装包后的完整门禁与发布冒烟。
 
 发布前的版本维护要求：
 
-- 对已发布 `0.2.x` / `0.3.x` 版本维护静态 / 契约矩阵，并记录精确 DSH 版本、Node.js 版本、验证方式与结果。优先覆盖最早 `0.2.0-rc.1`、`0.2.1` 契约变化段、当前 latest 和当前 alpha；新发布的 `0.2.x` / `0.3.x` 需要补入矩阵。
+- 对已发布 `0.2.x` / `0.3.x` / `0.4.x` 版本维护静态 / 契约矩阵，并记录精确 DSH 版本、Node.js 版本、验证方式与结果。优先覆盖最早 `0.2.0-rc.1`、`0.2.1` 契约变化段、当前 latest 和当前 alpha；新发布的版本需要补入矩阵。
 - Host 回归关注版本识别、Skill 注册、`/api/dsh-cloudq/*` 路由与销毁清理。当前插件不注册 Host 设置命名空间，`Config` 为空，AK/SK 经自定义 Web 设置页和本机凭证接口持久化。上游 `0.2.x` 的展示策略 API 为 `settings.configure`，但本插件不以调用该 API 为前提；不能沿用旧 `settings.register`，也不能以静态 API 存在性代替生命周期验证。
 - Client 回归关注 lazy-CJS 单次注册、`dsh.client` 的 `inject` / `external` 声明、标准 Session props 与原生输入动作。`inputActions.setDraft` 是已核实的基础动作；新版本增加的草稿初始化 / 持久化能力须按能力使用，不能无条件要求最早版本具有新方法。
-- 手动或浏览器冒烟覆盖 CloudQ 入口、首页灵感填稿、发送 `/cloudq`、设置、套餐用量、制品、架构画布，以及切换原生新会话时不残留 CloudQ 模式、不误覆盖其他会话草稿。单独覆盖 `0.1.x`、`0.4.x` 及无法识别版本的拒绝 / 诊断行为。
+- 手动或浏览器冒烟覆盖 CloudQ 入口、首页灵感填稿、发送 `/cloudq`、设置、套餐用量、制品、架构画布，以及切换原生新会话时不残留 CloudQ 模式、不误覆盖其他会话草稿。单独覆盖 `0.1.x`、`0.5.x` 及无法识别版本的拒绝 / 诊断行为。
 - “维护目标”“静态契约核对通过”“fixture 测试通过”“真实 DSH 启动 / 浏览器验证通过”必须分开记录。运行时不满足所选 DSH 的 Node.js 要求时，只能记录为该环境下尚未完成真实验证，不能宣称所有版本已测通过，也不能把环境限制当作插件功能失败。
 - 发布验收需确保 `package.json` 与 lockfile 一致，完整门禁通过，并使用构建后的安装包进行真实验证；仅专项测试或源码契约核对通过不等于兼容验收完成。
 
@@ -179,31 +186,28 @@ DSH_HOME=/tmp/dsh-cloudq-verify dsh --profile web
 
 ## 发布新版本（npm）
 
-1. **完成改动并更新文档**：`CHANGELOG.md` 增加对应版本小节；`README.md` 同步用户可见变化。
-2. **升版本**：`package.json` 的 `version` 与 `tests/contract/package-contract.test.js` 中的版本断言必须同时修改（语义化版本：修复用 patch，功能用 minor）。
-3. **验证**：跑上面的完整门禁；再用隔离 DSH_HOME 从 tarball 安装并启动一次，确认真实可用。
-4. **提交并推送**：
+代码合入 `main` 后由 `.github/workflows/release.yml` 自动发布，不需要手工改版本号、写 `CHANGELOG.md` 或执行 `npm publish`。
 
-   ```bash
-   git add -A && git commit -m "Release 0.x.y"
-   git push origin main
-   ```
+1. **写更新说明**：改动会影响用户时，在 `.changes/` 新增一个 `.json` 文件，格式见 [`.changes/README.md`](.changes/README.md)。缺少说明时 PR 检查不通过；只改文档、测试或 CI 时不需要，也不会发版。
+2. **提 PR 并合入 `main`**：流水线运行完整门禁和 DSH 兼容矩阵，构建安装包，然后提交 `Release x.y.z`、发布 npm、打标签 `vx.y.z`。
+3. **看通知**：成功和失败都会推送到企业微信群。失败时还会在仓库建一个 Issue，恢复后自动关闭。
 
-   等 GitHub CI 变绿（含 tarball 解包安装验证）。
+**失败后重试**：在 Actions 页面对 Release 流水线点 **Run workflow**，分支选 `main`。流水线会先检查已经完成的步骤，只补做剩下的部分，不会重复升版本。如果失败后又合入了新的更新说明，会直接发布下一个版本号，跳过未发布的那个；用户在更新提示里仍能看到两版内容。
 
-5. **发布**（需要 npm 发布权限 + 满足 2FA 的 Token）：
+**只测试通知**：点 **Run workflow** 时勾选 `test_notification`。
 
-   ```bash
-   npm publish --registry=https://registry.npmjs.org/ --access public
-   ```
+构建和测试在没有发布权限的任务里运行；有发布权限的任务只上传已构建好的安装包，不安装依赖。修改流水线时须保持这个边界。
 
-6. **发布后验证**：
+一次性配置：
 
-   ```bash
-   npm view dsh-cloudq version --registry=https://registry.npmjs.org/
-   # 全新环境安装验证（注意 minimumReleaseAge，刚发布时可显式指定版本）
-   DSH_HOME=/tmp/dsh-verify dsh plugin --profile web add dsh-cloudq@<新版本>
-   ```
+| 位置 | 配置 |
+| --- | --- |
+| GitHub Secret | `WECOM_WEBHOOK_URL`：企业微信群机器人地址。不要写进代码，密钥扫描会拦截 |
+| GitHub Environment | 新建 `npm-release`，部署分支只允许 `main`，防止其他分支发布 npm |
+| GitHub Actions 权限 | 允许工作流写入仓库内容；如果 `main` 有分支保护，需允许 `github-actions[bot]` 推送 |
+| npm Trusted Publisher | 仓库 `TencentCloud/cloudq-for-dsh`，工作流 `release.yml`，Environment `npm-release`，允许 `npm publish` |
+
+工作流文件名或 Environment 改名后，必须同步修改 npm 配置，否则发布会失败。
 
 ## 更新社区收录（awesome-dsh-plugin）
 

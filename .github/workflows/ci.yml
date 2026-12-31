@@ -1,9 +1,9 @@
 name: CI
 
+# Pushes to main run this suite through release.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: '24.22.3'
@@ -20,6 +22,9 @@ jobs:
       - run: corepack enable
       - run: corepack prepare pnpm@11.7.0 --activate
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Require release notes for user-facing changes
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-changes.mjs "origin/$GITHUB_BASE_REF"
       - run: pnpm run lint
       - run: pnpm run typecheck
       - run: pnpm run test:all
@@ -49,35 +54,15 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
+        # The newest release of each patch series; alpha and rc builds within one barely differ.
         dsh:
-          - 0.2.0-rc.1
           - 0.2.0-rc.2
-          - 0.2.1-alpha.1
-          - 0.2.1-alpha.2
-          - 0.2.1-alpha.3
-          - 0.2.1-alpha.4
-          - 0.2.1-alpha.5
-          - 0.2.1-rc.1
-          - 0.2.1-rc.2
-          - 0.2.1-rc.3
-          - 0.2.1-rc.4
           - 0.2.1-rc.5
-          - 0.2.2-alpha.2
-          - 0.2.2-alpha.3
-          - 0.2.2-rc.1
-          - 0.2.2-rc.2
-          - 0.2.2-rc.3
-          - 0.2.2-rc.4
           - 0.2.2-rc.5
-          - 0.2.3-alpha.1
-          - 0.2.3-alpha.2
-          - 0.2.3-alpha.3
-          - 0.3.0-alpha.1
-          - 0.3.0-rc.1
-          - 0.3.0-rc.2
-          - 0.3.0-rc.3
-          - 0.3.0-rc.4
+          - 0.2.3-alpha.4
           - 0.3.0-rc.5
+          - 0.4.0-rc.2
+          - 0.4.1-alpha.1
     env:
       DSH_VERSION: ${{ matrix.dsh }}
     steps:

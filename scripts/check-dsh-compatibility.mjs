@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { request as httpRequest } from 'node:http'
 import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
@@ -13,7 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
 const api = '/api/dsh-cloudq'
 const probePath = '/__cloudq_compat_probe__/state'
-// Published @deepseek-ai/dsh 0.2.x and 0.3.x versions verified from npm on 2026-12-24.
+// Published @deepseek-ai/dsh 0.2.x, 0.3.x and 0.4.x versions verified from npm on 2026-12-30.
 // This inventory is not a claim that every version has been runtime-tested.
 export const RELEASE_MATRIX = [
   '0.2.0-rc.1', '0.2.0-rc.2',
@@ -21,10 +22,20 @@ export const RELEASE_MATRIX = [
   '0.2.1-rc.1', '0.2.1-rc.2', '0.2.1-rc.3', '0.2.1-rc.4', '0.2.1-rc.5',
   '0.2.2-alpha.2', '0.2.2-alpha.3',
   '0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5',
-  '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3',
+  '0.2.3-alpha.1', '0.2.3-alpha.2', '0.2.3-alpha.3', '0.2.3-alpha.4',
   '0.3.0-alpha.1',
   '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4', '0.3.0-rc.5',
+  '0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-alpha.3',
+  '0.4.0-rc.1', '0.4.0-rc.2',
+  '0.4.1-alpha.1',
 ]
+
+// Published releases whose own defects fail this smoke with any CloudQ build.
+// They stay in RELEASE_MATRIX but must not block CI or automated releases.
+export const KNOWN_BROKEN_RELEASES = Object.freeze({
+  '0.2.2-alpha.2': 'Host plugin toggling throws "entry.parent.tree.commit is not a function"',
+  '0.2.3-alpha.1': 'Host cannot start: cordis-plugin-loader does not export EntryValidationError',
+})
 
 export function parseOptions(args) {
   const options = { pluginRoot: projectRoot, workRoot: projectRoot, node: process.execPath, timeout: 90000 }
@@ -39,8 +50,8 @@ export function parseOptions(args) {
   if (!options.runtimeRoot || !options.expectedVersion) {
     throw new Error('Usage: node scripts/check-dsh-compatibility.mjs --runtime-root <installed tree> --expected-version <exact DSH version> [--node <Node24 binary>] [--plugin-root <built/installed CloudQ package>] [--work-root <existing scratch parent>] [--timeout <milliseconds>]')
   }
-  if (!/^0\.[23]\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(options.expectedVersion)) {
-    throw new Error('Real-runtime smoke expects an exact supported 0.2.x or 0.3.x version, not a range or dist-tag')
+  if (!/^0\.[234]\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(options.expectedVersion)) {
+    throw new Error('Real-runtime smoke expects an exact supported 0.2.x, 0.3.x or 0.4.x version, not a range or dist-tag')
   }
   options.timeout = Number(options.timeout)
   if (!Number.isSafeInteger(options.timeout) || options.timeout < 1000 || options.timeout > 600000) {
@@ -200,6 +211,17 @@ async function reservePort() {
   return port
 }
 
+/** Status seen by a page whose own domain was re-pointed at the local host. */
+function reboundStatus(port, path) {
+  const authority = `rebound.invalid:${port}`
+  return new Promise((resolveStatus, reject) => {
+    httpRequest({ host: '127.0.0.1', port, path, headers: { Host: authority, Origin: `http://${authority}` } }, (response) => {
+      response.resume()
+      resolveStatus(response.statusCode)
+    }).on('error', reject).end()
+  })
+}
+
 async function stopChild(child, exited) {
   if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
   const kill = signal => {
@@ -301,7 +323,7 @@ async function runSmokeInternal(options, secrets) {
       return result.status === 200 && result.body.supported === true ? result.body : null
     })
     assert.equal(compatibility.version, options.expectedVersion, 'CloudQ incorrectly resolved its own devDependencies instead of the actual host')
-    assert.equal(compatibility.range, '0.2.x, 0.3.x')
+    assert.equal(compatibility.range, '0.2.x, 0.3.x, 0.4.x')
     const credential = await get(`${api}/credential`)
     assert.equal(credential.status, 200)
     assert.equal(credential.body.ok, true)
@@ -311,6 +333,8 @@ async function runSmokeInternal(options, secrets) {
     assert.equal(sessions.status, 200)
     assert.equal(sessions.body.ok, true)
     assert.deepEqual(sessions.body.sessionIds, [])
+    assert.equal(await reboundStatus(port, `${api}/credential`), 403, 'A DNS-rebound page must not reach CloudQ routes')
+    assert.equal((await client.getAnonymous(`${api}/credential`)).status, 401, 'CloudQ routes must require the DSH login')
     const unsafe = await get(`${api}/credential`, { headers: { Origin: 'https://cross-origin.invalid' } })
     assert.equal(unsafe.status, 403)
     // DSH 0.2.x routes the request to the plugin fence, which returns a JSON
@@ -391,7 +415,7 @@ async function runSmokeInternal(options, secrets) {
       elapsedMs: Date.now() - startedAt,
       disposal: { authenticatedCompatibility: 404, authenticatedCredential: 404, anonymousCredential: anonymousFallback.status },
       checks: ['real CLI/profile/Loader', 'isolated launch-token/cookie login', 'actual host version', 'credential isolation', 'sessions',
-        'HTTP origin/method fence', 'static assets', 'real skill list/get', 'authenticated public client roster/bundle GET',
+        'HTTP origin/method fence', 'DNS rebinding and anonymous access', 'static assets', 'real skill list/get', 'authenticated public client roster/bundle GET',
         'skills service removal/replacement', 'authenticated CloudQ disable/dispose/re-enable'],
       notCovered: ['browser rendering/slot interactions', 'authorized cloud API requests', '0.1.x runtime rejection'] }
   } catch (error) {
