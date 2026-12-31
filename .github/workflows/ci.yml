@@ -4,6 +4,11 @@ name: CI
 on:
   pull_request:
   workflow_call:
+    inputs:
+      ref:
+        description: Commit to test; defaults to the commit that started the run
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -14,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
@@ -67,6 +73,8 @@ jobs:
       DSH_VERSION: ${{ matrix.dsh }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-node@v6
         with:
           node-version: '24.22.3'

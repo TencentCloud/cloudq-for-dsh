@@ -209,6 +209,25 @@ DSH_HOME=/tmp/dsh-cloudq-verify dsh --profile web
 
 工作流文件名或 Environment 改名后，必须同步修改 npm 配置，否则发布会失败。
 
+## 自动同步 CloudQ skill
+
+`.github/workflows/sync-skill.yml` 每小时检查 [ClawHub](https://clawhub.ai/1ncludesteven/skills/cloudq) 和 [SkillHub](https://skillhub.cn/skills/tencent-adm/cloudq)，任意一个有新版本就开始同步；合入 `main` 时也会检查一次，还可以在 Actions 页面手动运行。
+
+1. 下载新版本和当前内置版本的原始文件，把两者的差异合并到 `skills/cloudq`，保留 DSH 适配。只改了版本号、内容没变时不发版。
+2. 在没有写权限的任务里运行完整 CI。
+3. 全部通过后合入 `main` 并启动发布流水线。
+
+以下情况不会自动合入，会建 Issue、提 PR 并推送企业微信，同一版本只提醒一次：
+
+- 与 DSH 适配冲突，或测试不通过
+- 新增云 API、权限声明、访问域名、网络或进程调用、命令行操作，或出现未识别的文件。识别规则宁可多问，不会漏掉常见写法
+- SkillHub 没有显示安全；ClawHub 判定为恶意；任一商店超过 24 小时没有扫描结果
+- 商店发布者变了、不再提供这个 skill，或两个商店的同一版本内容不同
+
+ClawHub 标为“可疑”时不拦截，只在提醒中注明。PR 确认后合入 `main` 即自动发布。处理完想让流水线重新尝试同一版本时，手动运行并勾选 `retry`。
+
+`prepare` 和 `finish` 任务有写权限，不能在其中运行下载的 skill 代码。公开仓库连续 60 天没有活动时 GitHub 会停用定时任务，需要在 Actions 页面重新启用。
+
 ## 更新社区收录（awesome-dsh-plugin）
 
 插件已收录于 [awesome-dsh-plugin](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)，条目为 `data/plugins/TencentCloud__cloudq-for-dsh.yml`。

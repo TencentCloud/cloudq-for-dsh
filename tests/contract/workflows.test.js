@@ -56,3 +56,47 @@ describe('automated release workflow', () => {
     expect(JSON.stringify(release.jobs.notify)).toContain('secrets.WECOM_WEBHOOK_URL')
   })
 })
+
+describe('skill synchronisation workflow', () => {
+  const sync = load('sync-skill.yml')
+
+  it('checks hourly, on demand and whenever main changes', () => {
+    expect(sync.on.schedule).toEqual([{ cron: '17 * * * *' }])
+    expect(sync.on).toHaveProperty('workflow_dispatch')
+    expect(sync.on.push.branches).toEqual(['main'])
+    expect(sync.concurrency).toEqual({ group: 'sync-skill', queue: 'max' })
+  })
+
+  it('runs new skill code only without write access', () => {
+    expect(sync.permissions).toEqual({ contents: 'read' })
+    expect(load('ci.yml').permissions).toEqual({ contents: 'read' })
+    const { prepare, verify, finish } = sync.jobs
+    expect(verify).toEqual({
+      needs: 'prepare', if: "needs.prepare.outputs.state == 'candidate'", uses: './.github/workflows/ci.yml', with: { ref: '${{ needs.prepare.outputs.sha }}' },
+    })
+    // Exact lists: any further command in a job with write access needs a deliberate decision.
+    const commands = job => job.steps.filter(step => step.run).map(step => step.run)
+    const actions = job => job.steps.filter(step => step.uses).map(step => step.uses.split('@')[0])
+    expect(commands(prepare)).toEqual(['node scripts/sync-flow.mjs prepare'])
+    expect(commands(finish)).toEqual(['node scripts/sync-flow.mjs finish'])
+    for (const job of [prepare, finish]) {
+      expect(actions(job)).toEqual(['actions/checkout', 'actions/setup-node'])
+      expect(job.steps[0].with.ref).toBe('main')
+    }
+    expect(prepare.permissions).toEqual({ contents: 'write', issues: 'read' })
+    expect(finish.permissions).toEqual({ actions: 'write', contents: 'write', issues: 'write', 'pull-requests': 'write' })
+    expect(finish.if).toBe('always()')
+  })
+
+  it('tests exactly the prepared commit in every CI job', () => {
+    for (const job of Object.values(load('ci.yml').jobs)) {
+      expect(job.steps[0].with.ref).toBe('${{ inputs.ref }}')
+    }
+  })
+
+  it('pins third-party actions', () => {
+    for (const job of Object.values(sync.jobs)) {
+      for (const step of job.steps ?? []) if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}$/)
+    }
+  })
+})
