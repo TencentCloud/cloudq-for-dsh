@@ -144,7 +144,7 @@ function declaredCapabilities(text) {
 function capabilities(files) {
   const found = new Set(declaredCapabilities(files['SKILL.md'] ?? ''))
   for (const [path, text] of Object.entries(files)) {
-    for (const [, name] of text.matchAll(API_NAME)) if (!ERROR_CODE.test(name)) found.add(`云 API ${name}`)
+    for (const [, name] of text.matchAll(API_NAME)) if (!ERROR_CODE.test(name)) found.add(`接口或字段 ${name}`)
     for (const pattern of [URL_AUTHORITY, API_HOST, QUOTED_HOST]) {
       for (const [, host] of text.matchAll(pattern)) if (!FILE_NAME.test(host)) found.add(`访问域名 ${host.toLowerCase().replace(/[.,;:，。；：]+$/, '')}`)
     }
