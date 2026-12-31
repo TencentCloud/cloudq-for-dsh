@@ -56,3 +56,36 @@ describe('automated release workflow', () => {
     expect(JSON.stringify(release.jobs.notify)).toContain('secrets.WECOM_WEBHOOK_URL')
   })
 })
+
+describe('skill synchronisation workflow', () => {
+  const sync = load('sync-skill.yml')
+
+  it('checks hourly, on demand and whenever main changes', () => {
+    expect(sync.on.schedule).toEqual([{ cron: '17 * * * *' }])
+    expect(sync.on).toHaveProperty('workflow_dispatch')
+    expect(sync.on.push.branches).toEqual(['main'])
+    expect(sync.concurrency.group).toBe('sync-skill')
+  })
+
+  it('runs new skill code only without write access', () => {
+    expect(sync.permissions).toEqual({ contents: 'read' })
+    expect(sync.jobs.verify.permissions).toBeUndefined()
+    expect(sync.jobs.verify.uses).toBe('./.github/workflows/ci.yml')
+    expect(sync.jobs.verify.with.ref).toBe('${{ needs.prepare.outputs.sha }}')
+    for (const name of ['prepare', 'finish']) {
+      expect(JSON.stringify(sync.jobs[name].steps)).not.toMatch(/pnpm|npm |unittest|skill-sync\/|outputs\.sha/)
+    }
+  })
+
+  it('tests exactly the prepared commit in every CI job', () => {
+    for (const job of Object.values(load('ci.yml').jobs)) {
+      expect(job.steps[0].with.ref).toBe('${{ inputs.ref }}')
+    }
+  })
+
+  it('pins third-party actions', () => {
+    for (const job of Object.values(sync.jobs)) {
+      for (const step of job.steps ?? []) if (step.uses) expect(step.uses).toMatch(/@[0-9a-f]{40}$/)
+    }
+  })
+})
