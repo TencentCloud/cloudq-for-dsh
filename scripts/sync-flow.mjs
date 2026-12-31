@@ -86,22 +86,23 @@ function pullRequest({ gh, branch, title, body, fallback }) {
   }
 }
 
+/** Issues and pull requests are public: only the chat message explains why a person is needed. */
 async function handOver({ result, reasons, branch, tested, repositoryUrl, runUrl, gh, notify }) {
   const items = [...reasons, ...result.remarks]
-  const reasonList = items.map(text => `- ${text}`).join('\n')
   const heading = `CloudQ skill ${result.from} → ${result.version}`
+  const summary = `${heading}，合入前需要确认。`
   const compareUrl = `${repositoryUrl}/compare/main...${branch}`
   const next = (issue) => {
     if (!branch) return '需要人工处理'
     const link = pullRequest({
-      gh, branch, title: `feat: bundle CloudQ skill ${result.version}`, body: `${reasonList}\n\nCloses #${issue}`, fallback: compareUrl,
+      gh, branch, title: `feat: bundle CloudQ skill ${result.version}`, body: `${summary}\n\nCloses #${issue}`, fallback: compareUrl,
     })
     return `${tested ? '自动测试已通过。确认后合入 main 即自动发布' : '需要人工处理'}：[查看改动](${link})`
   }
   await announce({
     gh, notify,
     title: reviewTitle(result.version),
-    body: `${heading}\n\n${reasonList}\n\n${branch ? `改动：${compareUrl}\n` : ''}运行日志：${runUrl}`,
+    body: `${summary}\n\n${branch ? `改动：${compareUrl}\n` : ''}运行日志：${runUrl}`,
     message: issue => `⚠️ **${heading} 需要确认**\n${items.map(text => `> ${text}`).join('\n')}\n${next(issue)}\n[查看日志](${runUrl})`,
   })
   return 'review'

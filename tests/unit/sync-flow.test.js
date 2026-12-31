@@ -105,6 +105,17 @@ describe('finishing a run', () => {
     for (const part of ['1.9.0 → 1.11.0', '新增能力：云 API X', 'ClawHub 可疑', 'https://github.com/o/r/pull/8', '自动测试已通过']) expect(message).toContain(part)
   })
 
+  it('keeps the reasons out of the public repository', async () => {
+    const sync = update({ reasons: ['新增能力：云 API X'], remarks: ['ClawHub 可疑'] })
+    for (const options of [{ sync }, { sync, verified: 'failure' }, { sync: { ...sync, conflicts: ['SKILL.md'] }, state: 'conflict', verified: 'skipped' }]) {
+      const { gh, message } = await finish(options)
+      const published = gh.calls.filter(call => /^(?:issue (?:create|comment|close)|pr create)/.test(call)).join('\n')
+      expect(published).toContain('需要确认')
+      expect(published).not.toMatch(/云 API X|ClawHub|可疑|冲突|测试没有通过/)
+      expect(message).toContain('云 API X')
+    }
+  })
+
   it('links the branch when the organisation forbids automated pull requests', async () => {
     const { message } = await finish({ sync: update({ reasons: ['x'] }), gh: { 'pr create': new Error('forbidden') } })
     expect(message).toContain('https://github.com/o/r/compare/main...skill-sync/1.11.0')
