@@ -1,6 +1,6 @@
 {
   "name": "dsh-cloudq",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "CloudQ integration for DeepSeek Harness with secure credential, workspace, and plugin-management surfaces",
   "license": "MIT",
   "type": "module",
@@ -115,6 +115,15 @@
   },
   "cloudq": {
     "skillVersion": "1.9.0",
-    "releases": []
+    "releases": [
+      {
+        "version": "0.7.0",
+        "plugin": [
+          "支持 DSH 0.4.x",
+          "有新版本时在对话中提示更新内容，可一键更新",
+          "修复更新提示指向错误、OAuth 登录失败和本机接口安全问题"
+        ]
+      }
+    ]
   }
 }
