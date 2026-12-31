@@ -1,6 +1,6 @@
 {
   "name": "dsh-cloudq",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "CloudQ integration for DeepSeek Harness with secure credential, workspace, and plugin-management surfaces",
   "license": "MIT",
   "type": "module",
@@ -114,8 +114,19 @@
     }
   },
   "cloudq": {
-    "skillVersion": "1.9.0",
+    "skillVersion": "1.11.0",
     "releases": [
+      {
+        "version": "0.8.0",
+        "skill": {
+          "from": "1.9.0",
+          "to": "1.11.0",
+          "notes": [
+            "积分余额较低时在回答顶部提醒，并附购买链接",
+            "套餐额度用完时，引导前往购买页"
+          ]
+        }
+      },
       {
         "version": "0.7.0",
         "plugin": [
