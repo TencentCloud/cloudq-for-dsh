@@ -134,6 +134,11 @@ describe('new capabilities', () => {
     expect(newCapabilities(before, { ...before, ...files }).join()).toContain(expected)
   })
 
+  it('reports capabilities without listing them as blocking reasons', () => {
+    const found = newCapabilities({ 'SKILL.md': metadata([], []) }, { 'SKILL.md': metadata([], []), 'scripts/a.py': 'call("DeleteUser")\n' })
+    expect(found).toEqual(['接口或字段 DeleteUser'])
+  })
+
   it('cannot be used to format or address anything in a message', () => {
     const [item] = newCapabilities({ 'SKILL.md': metadata([], []) }, { 'SKILL.md': metadata([], ['x\n@everyone [查看改动](https://evil.example) Closes #1']) })
     expect(item).not.toMatch(/[\n@#[\]()]/)

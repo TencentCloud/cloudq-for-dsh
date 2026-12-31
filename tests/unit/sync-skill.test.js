@@ -127,12 +127,12 @@ describe('synchronisation', () => {
     expect(result.reasons.join()).toContain('内容不同')
   })
 
-  it('asks a person about new capabilities and unexpected files', async () => {
+  it('calls out new capabilities but only stops on unexpected files', async () => {
     const { root } = repository(local)
     const extended = { ...next, 'scripts/run.sh': 'x', 'scripts/b.py': 'call("DeleteUser")\n' }
     const versions = { '1.0.0': old, '1.1.0': extended }
     const result = await run(root, stores({ clawhub: versions, skillhub: versions }))
-    expect(result.reasons.join()).toContain('DeleteUser')
+    expect(result.remarks.join()).toContain('DeleteUser')
     expect(result.reasons.join()).toContain('scripts/run.sh')
   })
 

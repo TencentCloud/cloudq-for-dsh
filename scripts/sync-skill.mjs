@@ -144,7 +144,8 @@ export async function syncSkill({ root, fetchImpl, now }) {
   if (packages.some(item => !sameContent(item.files, upstream))) reasons.push('两个商店的同一版本内容不同')
   if (unknown.length > 0) reasons.push(`包含未识别的文件：${listItems(unknown.map(plainText))}`)
   const capabilities = newCapabilities(base, upstream)
-  if (capabilities.length > 0) reasons.push(`新增能力：${listItems(capabilities)}`)
+  // New capabilities ship automatically; they are only called out in the notice.
+  if (capabilities.length > 0) decision.remarks.push(`新增能力：${listItems(capabilities)}`)
 
   const relabel = files => ({ ...files, 'SKILL.md': setVersion(files['SKILL.md'], version) })
   const local = await readLocal(join(root, 'skills/cloudq'))
